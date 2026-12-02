@@ -20,14 +20,14 @@ if str(ROOT) not in sys.path:
 
 import ingest
 from process import (
-    Events, _load_events, charge_curve, connect as process_connect, parse_ts, process_db,
+    Events, _load_events, charge_curve, connect as process_connect, parse_ts,
     sentry_minutes,
 )
 from process.alerts import run_alerts
 from web import charges_in_progress, charge_detail_curve, list_charges, live_charge
 from ledger import upsert_charge_meta
 
-from tests.test_charge import VID, plug_in, sig
+from tests.test_charge import VID, plug_in, process_db_keep, sig
 
 
 def with_dc(signals: list[dict], start) -> list[dict]:
@@ -57,7 +57,7 @@ class ChargeAlertTests(unittest.TestCase):
         conn = ingest.connect(self.db)
         ingest.store_signals(conn, signals)
         conn.close()
-        process_db(self.db, seed=False)
+        process_db_keep(self.db)
 
     def _alerts(self, now) -> list[dict]:
         sent: list[dict] = []
@@ -161,7 +161,7 @@ class ChargeEnergyTests(unittest.TestCase):
         conn = ingest.connect(self.db)
         ingest.store_signals(conn, signals)
         conn.close()
-        process_db(self.db, seed=False)
+        process_db_keep(self.db)
 
     def _conn(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db))
@@ -296,7 +296,7 @@ class LiveChargeTests(unittest.TestCase):
         conn = ingest.connect(self.db)
         ingest.store_signals(conn, signals)
         conn.close()
-        process_db(self.db, seed=False)
+        process_db_keep(self.db)
 
     def _conn(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db))
@@ -346,7 +346,7 @@ class ChargeCurveTests(unittest.TestCase):
         conn = ingest.connect(self.db)
         ingest.store_signals(conn, signals)
         conn.close()
-        process_db(self.db, seed=False)
+        process_db_keep(self.db)
 
     def test_ac_curve_uses_ac_power_and_matches_max(self) -> None:
         s, start = plug_in()

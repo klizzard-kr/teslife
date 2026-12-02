@@ -167,6 +167,44 @@ def current_set(conn, vid) -> dict[str, Any] | None:
     return get_set(conn, vid, m["set_id"]) if m else None
 
 
+def usage_span(
+    purchase_date: str | None,
+    mounts: list[dict[str, Any]],
+    mount_days: int,
+    today: date,
+) -> dict[str, Any]:
+    """How long the set has been in use.
+
+    A purchase date counts from that day to today, including time in storage.
+    With no purchase date, the span is the sum of days the set was mounted.
+    """
+    raw = _clean(purchase_date)
+    if raw:
+        try:
+            start = date.fromisoformat(raw[:10])
+        except ValueError:
+            start = None
+        if start is not None:
+            return {
+                "use_days": max(0, (today - start).days),
+                "use_basis": "purchase",
+                "use_since": start.isoformat(),
+            }
+    first: date | None = None
+    for m in mounts:
+        try:
+            mounted = date.fromisoformat(str(m["mounted_date"])[:10])
+        except (TypeError, ValueError):
+            continue
+        if first is None or mounted < first:
+            first = mounted
+    return {
+        "use_days": int(mount_days),
+        "use_basis": "mount",
+        "use_since": first.isoformat() if first else None,
+    }
+
+
 def set_km_at(mounts: list[dict[str, Any]], odo: float) -> float:
     """km this set had run when the car's odometer read `odo`."""
     total = 0.0
@@ -284,6 +322,7 @@ def set_status(conn, vid, s: dict[str, Any], current_odo: float | None,
         d0 = date.fromisoformat(m["mounted_date"])
         d1 = date.fromisoformat(m["removed_date"]) if m["removed_date"] else today
         days += max(0, (d1 - d0).days)
+    used = usage_span(s.get("purchase_date"), mounts, days, today)
     # rotation: km of this set since a real record, or since the seasonal swap that mounted it
     base = rotation_baseline(conn, vid, mounts)
     km_at_rot = set_km_at(mounts, float(base["odo"])) if base["odo"] is not None else 0.0
@@ -345,6 +384,9 @@ def set_status(conn, vid, s: dict[str, Any], current_odo: float | None,
         "km_total": round(km_total, 1),
         "days_total": days,
         "months_total": round(days / 30.44, 1),
+        "use_days": used["use_days"],
+        "use_basis": used["use_basis"],
+        "use_since": used["use_since"],
         "rotation": {
             "last_date": base["date"],
             "last_odo": base["odo"],

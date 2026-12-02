@@ -73,13 +73,17 @@ class InspectTests(unittest.TestCase):
                 "cons-tire-rotation": ("service", "service"), "cons-caliper": ("service", "service"),
                 "cons-cabin-filter": ("replace", "replace"), "cons-hepa-filter": ("replace", "replace"),
                 "cons-wiper": ("replace", "replace"), "cons-brake-pads": ("inspect", "replace"),
-                "cons-12v-battery": ("replace", "replace"), "cons-ac-desiccant": ("replace", "replace"),
+                "cons-12v-battery": ("replace", "replace"),
                 "cons-tires-season": ("replace", "replace")}
         for iid, (da, ro) in want.items():
             it = item(self.conn, iid)
             self.assertEqual((it["default_action"], it["reset_on"]), (da, ro), iid)
         self.assertEqual(item(self.conn, "cons-brake-pads")["interval_label"], "필요 시 점검")
+        self.assertEqual(item(self.conn, "cons-brake-pads")["name"], "브레이크 패드")
+        self.assertEqual(item(self.conn, "cons-washer")["name"], "워셔액")
+        self.assertEqual(item(self.conn, "cons-alignment")["interval_label"], "필요 시 점검")
         self.assertEqual(item(self.conn, "cons-12v-battery")["interval_label"], "필요 시 교체")
+        self.assertNotIn("cons-ac-desiccant", {i["id"] for i in list_items(self.conn, VID)})
 
     def test_owner_edit_not_overwritten_by_seed(self) -> None:
         update_item(self.conn, VID, {"id": "cons-wiper", "reset_on": "inspect", "default_action": "inspect"})
@@ -211,7 +215,7 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT action FROM replacements").fetchone()[0], "replace")
             seed_consumables(conn)
             row = conn.execute("SELECT default_action, reset_on, name FROM consumable_items WHERE id='cons-washer'").fetchone()
-            self.assertEqual(tuple(row), ("inspect", "inspect", "워셔액 점검"))
+            self.assertEqual(tuple(row), ("inspect", "inspect", "워셔액"))
             conn.close()
 
 
