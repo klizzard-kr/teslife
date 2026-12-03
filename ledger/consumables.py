@@ -32,6 +32,15 @@ RESET_ON = {  # item.reset_on -> actions that restart the cycle
     "service": ("replace", "service"),
 }
 AS_NEEDED_LABELS = {"replace": "필요 시 교체", "inspect": "필요 시 점검", "service": "필요 시"}
+# Phrase overrides for one seed item. Other service items stay '필요 시'.
+AS_NEEDED_ITEM_LABELS = {"cons-alignment": "필요 시 점검"}
+# Retired seed ids. Rows, replacements, and ledger lines stay; lists and alerts skip them.
+HIDDEN_ITEM_IDS = ("cons-ac-desiccant",)
+# Rename only the old default label. A name the owner typed is left alone.
+SEED_RENAMES = {
+    "cons-washer": ("워셔액 점검", "워셔액"),
+    "cons-brake-pads": ("브레이크 패드 점검", "브레이크 패드"),
+}
 # Seed defaults (filled only where the column is still NULL, so owner edits stay).
 SEED_ACTIONS = {
     "cons-tire-rotation": ("service", "service"),
@@ -42,7 +51,6 @@ SEED_ACTIONS = {
     "cons-caliper": ("service", "service"),
     "cons-washer": ("inspect", "inspect"),
     "cons-battery-full": ("inspect", "inspect"),
-    "cons-ac-desiccant": ("replace", "replace"),
     "cons-coolant": ("inspect", "inspect"),
     "cons-tires-season": ("replace", "replace"),
     "cons-12v-battery": ("replace", "replace"),
@@ -113,7 +121,7 @@ SEED_ITEMS = (
     },
     {
         "id": "cons-washer",
-        "name": "워셔액 점검",
+        "name": "워셔액",
         "interval_km": None,
         "interval_months": 1.0,
         "rule": "months_only",
@@ -128,15 +136,6 @@ SEED_ITEMS = (
         "rule": "months_only",
         "active": 1,
         "note": "한 달에 한 번 99.5% 이상 충전. 그런 충전의 종료일을 마지막 관리일로 씁니다.",
-    },
-    {
-        "id": "cons-ac-desiccant",
-        "name": "에어컨 제습제",
-        "interval_km": None,
-        "interval_months": None,
-        "rule": "as_needed",
-        "active": 1,
-        "note": SEED_SOURCE_NOTE,
     },
     {
         "id": "cons-coolant",
@@ -167,7 +166,7 @@ SEED_ITEMS = (
     },
     {
         "id": "cons-brake-pads",
-        "name": "브레이크 패드 점검",
+        "name": "브레이크 패드",
         "interval_km": None,
         "interval_months": None,
         "rule": "as_needed",
@@ -416,6 +415,21 @@ def seed_consumables(conn: sqlite3.Connection) -> int:
                     (da, ro, vid, spec["id"]),
                 )
                 changed += cur.rowcount
+            for item_id, (old_name, new_name) in SEED_RENAMES.items():
+                cur = conn.execute(
+                    "UPDATE consumable_items SET name = ? "
+                    "WHERE vehicle_id = ? AND id = ? AND name = ?",
+                    (new_name, vid, item_id, old_name),
+                )
+                changed += cur.rowcount
+            for item_id in HIDDEN_ITEM_IDS:
+                # Keep the row. Turning it off stops alerts that read active = 1.
+                cur = conn.execute(
+                    "UPDATE consumable_items SET active = 0 "
+                    "WHERE vehicle_id = ? AND id = ? AND active != 0",
+                    (vid, item_id),
+                )
+                changed += cur.rowcount
     from ledger.tiresets import migrate_season_item
     for vid in vids:
         changed += migrate_season_item(conn, vid)
@@ -636,7 +650,7 @@ def item_status_row(
     if out["status"] == "unset":
         out["interval_label"] = UNSET_LABEL
     elif out["status"] == "as_needed":
-        out["interval_label"] = AS_NEEDED_LABELS[default_action]
+        out["interval_label"] = AS_NEEDED_ITEM_LABELS.get(item_id, AS_NEEDED_LABELS[default_action])
     return out
 
 
@@ -654,7 +668,8 @@ def list_items(
     sql += " ORDER BY name"
     rows = conn.execute(sql, (vehicle_id,)).fetchall()
     odo = current_odometer(conn, vehicle_id)
-    return [item_status_row(conn, vehicle_id, r, current_odo=odo, as_of=as_of) for r in rows]
+    visible = [r for r in rows if r["id"] not in HIDDEN_ITEM_IDS]
+    return [item_status_row(conn, vehicle_id, r, current_odo=odo, as_of=as_of) for r in visible]
 
 
 def due_items(

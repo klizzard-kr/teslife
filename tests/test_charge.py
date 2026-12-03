@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
 import ingest
 from bridge.bridge import rows_from_line
 from process import (
+    KST,
     _load_events,
     charge_status,
     connect as process_connect,
@@ -71,6 +72,24 @@ def plug_in(with_detailed: bool = True) -> tuple[list[dict], datetime]:
         s += [sig(t, "ACChargingEnergyIn", round(100.0 + 1.1 * i, 3)),
               sig(t, "BatteryLevel", round(40.0 + 1.5 * i, 2))]
     return s, start
+
+
+def process_db_keep(db) -> None:
+    """Process this 2026-10-30 fixture without dropping its raw series.
+
+    Raw signals older than 31 days are pruned down to the latest sample.
+    These tests still read the energy and power samples after process().
+    """
+    conn = process_connect(db)
+    today = datetime.now(timezone.utc).astimezone(KST).strftime("%Y-%m-%d")
+    conn.execute(
+        "INSERT INTO process_meta (key, value) VALUES ('pruned_on', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (today,),
+    )
+    conn.commit()
+    conn.close()
+    process_db(db, seed=False)
 
 
 def unplug(after: datetime, with_detailed: bool = True) -> list[dict]:
@@ -131,7 +150,7 @@ class ChargeSessionTests(unittest.TestCase):
     def test_detailed_and_enable_together_open_then_closed(self) -> None:
         s, start = plug_in()
         self._store(s)
-        process_db(self.db, seed=False)
+        process_db_keep(self.db)
         self.assertEqual(self._charges(), [])  # still charging: not closed yet
         conn = process_connect(self.db)
         ev = _load_events(conn, VID, None)
@@ -144,7 +163,7 @@ class ChargeSessionTests(unittest.TestCase):
         self.assertEqual(live["signals"]["ChargeState"]["value"], "Enable")
 
         self._store(unplug(start))
-        process_db(self.db, seed=False)
+        process_db_keep(self.db)
         rows = self._charges()
         self.assertEqual(len(rows), 1)
         st, en, kwh, kind, soc0, soc1, amps = rows[0]
@@ -165,7 +184,7 @@ class ChargeSessionTests(unittest.TestCase):
     def test_enable_only_fallback(self) -> None:
         s, start = plug_in(with_detailed=False)
         self._store(s + unplug(start, with_detailed=False))
-        process_db(self.db, seed=False)
+        process_db_keep(self.db)
         rows = self._charges()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][0], iso(start))
@@ -180,7 +199,7 @@ class ChargeSessionTests(unittest.TestCase):
              sig(c + timedelta(hours=1), "DetailedChargeState", "Complete"),
              sig(c + timedelta(hours=1), "ChargeState", "Complete")]
         self._store(s)
-        process_db(self.db, seed=False)
+        process_db_keep(self.db)
         rows = self._charges()
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0][0], rows[0][1]), (iso(c), iso(c + timedelta(hours=1))))
@@ -189,13 +208,13 @@ class ChargeSessionTests(unittest.TestCase):
     def test_recompute_is_idempotent(self) -> None:
         s, start = plug_in()
         self._store(s + unplug(start))
-        process_db(self.db, seed=False)
+        process_db_keep(self.db)
         first = self._charges()
         conn = process_connect(self.db)
         conn.execute("DELETE FROM process_meta")
         conn.commit()
         conn.close()
-        process_db(self.db, seed=False)
+        process_db_keep(self.db)
         self.assertEqual(self._charges(), first)
 
 

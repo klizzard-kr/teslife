@@ -67,10 +67,6 @@ DOC_LINKS: dict[str, list[dict[str, Any]]] = {
         _link("정비 주기", SCHEDULE),
         _link("충전", OWNER + "GUID-E95DAAD9-646E-4249-9930-B109ED7B1D91.html"),
     ],
-    "cons-ac-desiccant": [
-        _link("정비 주기", SCHEDULE),
-        _link("정비 설명서", SERVICE),
-    ],
     "cons-coolant": [
         _link("정비 주기", SCHEDULE),
         _link("냉각수 배출·보충", SERVICE + "GUID-29F552D0-C7B4-40D8-A497-30FE48EE76DE.html"),

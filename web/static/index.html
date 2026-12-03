@@ -473,6 +473,16 @@
     .sheet-docs .sep { color: var(--muted); margin: 0 6px; }
     .tire-manage { display: grid; gap: 10px; margin-top: 4px; }
     .tire-manage button { width: 100%; }
+    .tire-set-list { display: grid; gap: 0; margin: 4px 0 12px; }
+    .tire-set-card { border-top: 1px solid var(--line); padding: 12px 0; display: grid; gap: 6px; }
+    .tire-set-card:first-child { border-top: 0; padding-top: 0; }
+    .tire-set-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .tire-set-head strong { font-size: 1rem; line-height: 1.35; min-width: 0; }
+    .tire-set-badge { flex: 0 0 auto; font-size: 12px; line-height: 1.3; color: var(--muted); white-space: nowrap; }
+    .tire-set-badge.is-on { color: var(--accent); font-weight: 600; }
+    .tire-set-meta { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.45; }
+    .tire-set-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tire-set-actions button { flex: 1 1 8rem; min-height: 40px; }
     .regen-bit { font-size: 0.75em; color: var(--muted); }
     .sheet-body label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--muted); }
     .sheet-foot {
@@ -2130,7 +2140,7 @@
     </div>
   </div>
 
-  <script src="/static/i18n.js?v=12"></script>
+  <script src="/static/i18n.js?v=13"></script>
   <script src="/static/naver-map.js?v=4"></script>
   <script>
     function mapLib() {
@@ -2366,12 +2376,51 @@
       document.getElementById("tread-overlay").classList.add("show");
       bindDateDisplays();
     }
+    function fmtUseDays(days) {
+      const n = Math.max(0, Math.round(Number(days) || 0));
+      if (n >= 365) {
+        const years = Math.floor(n / 365);
+        const months = Math.round((n % 365) / 30.44);
+        return months ? (years + "년 " + months + "개월") : (years + "년");
+      }
+      if (n >= 30) return Math.round(n / 30.44) + "개월";
+      return n + "일";
+    }
+    function tireSetTitle(st) {
+      const name = [st.brand, st.model].filter(Boolean).join(" ");
+      return name || st.kind_ko || st.label || "세트";
+    }
+    function tireSetCard(st) {
+      const title = tireSetTitle(st);
+      const named = !!(st.brand || st.model);
+      const where = st.retired ? "안 씀" : (st.mounted ? "장착 중" : "보관 중");
+      const kind = named ? (st.kind_ko || "") : "";
+      const bought = st.purchase_date ? ("구매일 " + st.purchase_date) : "구매일 없음";
+      const line1 = [kind, bought].filter(Boolean).join(" · ");
+      const basis = st.use_basis === "purchase" ? "구매일 기준" : "장착 기간 기준";
+      const useDays = st.use_days != null ? st.use_days : st.days_total;
+      const line2 = "장착 주행 약 " + fmt(st.km_total || 0, 0) + " km · 사용 기간 " + fmtUseDays(useDays) + " (" + basis + ")";
+      let line3 = "";
+      if (st.use_basis === "purchase" && st.days_total > 0) {
+        line3 = "<p class='tire-set-meta'>장착 기간 " + fmtUseDays(st.days_total) + "</p>";
+      }
+      const actions = [];
+      if (!st.retired && !st.mounted) {
+        actions.push("<button type='button' data-tire-mount='" + esc(st.id) + "'>이 세트 장착</button>");
+      }
+      actions.push("<button type='button' data-tire-edit='" + esc(st.id) + "'>수정</button>");
+      return "<article class='tire-set-card'><div class='tire-set-head'><strong>" + esc(title) +
+        "</strong><span class='tire-set-badge" + (st.mounted ? " is-on" : "") + "'>" + esc(where) +
+        "</span></div><p class='tire-set-meta'>" + esc(line1) + "</p><p class='tire-set-meta'>" + esc(line2) +
+        "</p>" + line3 + "<div class='tire-set-actions'>" + actions.join("") + "</div></article>";
+    }
     function openTireMore() {
       const cur = tireSets.find(s => s.mounted);
       document.getElementById("more-title").textContent = "타이어";
       const root = document.getElementById("more-actions");
       const rot = cur && cur.rotation;
-      let note = "<p class='muted'>시즌 교체는 로테이션으로 계산합니다. 따로 적은 기록은 그대로 두고, 그 기록이 더 최근이면 그 뒤를 셉니다.</p>";
+      let note = "<p class='muted'>보유 중인 세트</p>";
+      note += "<p class='muted'>시즌 교체는 로테이션으로 계산합니다. 따로 적은 기록은 그대로 두고, 그 기록이 더 최근이면 그 뒤를 셉니다.</p>";
       if (rot && rot.interval_km != null) {
         const left = rot.interval_km - rot.km_since;
         const guide = left <= 0
@@ -2379,16 +2428,36 @@
           : "로테이션 다음까지 약 " + fmt(left, 0) + " km";
         note += "<p class='muted'>" + esc(guide) + "</p>";
       }
-      root.innerHTML = note + "<button type='button' id='tire-edit'>수정</button>";
+      const cards = tireSets.length
+        ? tireSets.map(tireSetCard).join("")
+        : "<p class='muted'>등록된 세트가 없어요</p>";
+      root.innerHTML = note + "<div class='tire-set-list' id='tire-set-list'>" + cards + "</div>" +
+        "<button type='button' class='primary' id='tire-add-set'>세트 추가</button>" +
+        "<button type='button' id='tire-tread'>트레드 깊이</button>";
       document.getElementById("more-overlay").classList.add("show");
-      document.getElementById("tire-edit").addEventListener("click", () => {
-        document.getElementById("more-overlay").classList.remove("show");
-        if (cur) openTireSet(cur.id);
-        else openTireSet(null, true);
+      const closeMore = () => document.getElementById("more-overlay").classList.remove("show");
+      document.getElementById("tire-add-set").addEventListener("click", () => {
+        closeMore();
+        openTireSet(null, !tireSets.length);
+      });
+      const tread = document.getElementById("tire-tread");
+      if (tread) tread.addEventListener("click", () => { closeMore(); openTread(); });
+      root.querySelectorAll("[data-tire-edit]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          closeMore();
+          openTireSet(btn.getAttribute("data-tire-edit"));
+        });
+      });
+      root.querySelectorAll("[data-tire-mount]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          closeMore();
+          openMount(btn.getAttribute("data-tire-mount"));
+        });
       });
     }
-    const APP_VERSION = "v1.21.12"; // display constant only
+    const APP_VERSION = "v1.22.0"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.22.0", features: ["타이어: 정비에서 보유 세트를 보고, 구매일·장착 주행거리·사용 기간을 확인해요. 세트를 추가·수정하고, 여름용과 겨울용을 바꾸면 달린 거리가 각 세트에 쌓여요", "정비: 워셔액과 브레이크 패드 이름에서 '점검'을 뺐어요. 휠 얼라인먼트는 '필요 시 점검'이에요"], fixes: ["현재 위치: 집이 있으면 위치 단추는 지도 중심만 차 위치로 옮겨요. 집 핀은 그대로예요. 안내 문구는 '차 위치로 이동해요'", "정비: 에어컨 제습제는 목록과 알림에서 빼요. 이미 있는 기록과 차계부는 남겨요"] },
       { version: "1.21.12", features: ["주행 지도: 색 안내 바탕을 조금 더 진하게 해서 글자가 잘 보이게 했어요"], fixes: ["주행 지도: 구간·이벤트·충전 정보창의 꼬리와 본문을 한 모양으로 그려, 반투명 바탕이 겹쳐 보이지 않게 했어요"] },
       { version: "1.21.11", features: ["주행 지도: 속도 구간을 20 미만, 20–50, 50–80, 80–100, 100 이상으로 나눠요. 20·50·80은 다음 구간, 100은 100 이상이에요"], fixes: ["주행 지도: 색 안내를 조금 더 작고 옅게 했어요. 구간 정보창은 조금 작게 하되, 바탕은 카드보다 조금만 밝고 색 안내보다 진해요"] },
       { version: "1.21.10", features: ["알림: 짧은 결과는 아래 메뉴 바로 위에 약 2초 동안 보여 줘요. 주소를 복사하면 '도로명 주소를 복사했어요' 또는 '지번 주소를 복사했어요'가 나와요", "주행 지도: 속도·오토파일럿·이벤트는 색 안내가 지도 위에 있어요. 기본은 안내가 없어요"], fixes: ["현재 위치: 집 핀을 눌러도 지우기 단추는 나오지 않아요. 핀을 옮겨 집으로 저장하는 것은 그대로예요", "주행 지도: 구간 정보창은 어두운 화면에서도 글자가 잘 보여요. 밖을 누르거나 화면을 내리거나 표시를 바꾸면 닫혀요", "주행 지도: 고른 경로를 눌러도 선택이 풀리지 않아요. 그 구간의 정보창만 열려요"] },
@@ -6525,7 +6594,7 @@
       registrationDate = consumables.registration_date || "";
       tireSeasonDue = (sets && sets.season_due) || "";
       renderTireSets(sets.sets || sets, registrationDate);
-      consumableItems = (consumables.items || []).filter(it => it.id !== "cons-tires-season");
+      consumableItems = (consumables.items || []).filter(it => it.id !== "cons-tires-season" && it.id !== "cons-ac-desiccant");
       const unsetN = consumableItems.filter(it => it.status === "unset").length;
       const hintEl = document.getElementById("unset-hint");
       if (hintEl) {
@@ -7055,8 +7124,8 @@
         const btn = lib.DomUtil.create("button", "car-loc-locate", row);
         btn.type = "button";
         btn.id = "car-loc-locate";
-        btn.setAttribute("aria-label", "핀을 차 위치로 옮겨요");
-        btn.title = "핀을 차 위치로 옮겨요";
+        btn.setAttribute("aria-label", "차 위치로 이동해요");
+        btn.title = "차 위치로 이동해요";
         btn.innerHTML = "<span class='car-loc-locate-mark'>" +
           "<svg class='car-loc-cross' viewBox='0 0 36 36' aria-hidden='true'>" +
           "<circle cx='18' cy='18' r='11' fill='none' stroke='currentColor' stroke-width='1.6'/>" +
@@ -7134,10 +7203,22 @@
         el.addEventListener("touchstart", reveal, { passive: true });
       }
     }
+    function homeSaved() {
+      const home = carLocData && carLocData.home;
+      return !!(home && home.lat != null && home.lon != null);
+    }
+    function centerOnCar(ll) {
+      const zoom = carLocMap && typeof carLocMap.getZoom === "function" ? Number(carLocMap.getZoom()) : NaN;
+      carLocMap.setView(ll, Number.isFinite(zoom) ? zoom : 16);
+    }
     function movePinToCar() {
       const data = carLocData || {};
       if (!carLocMap || data.lat == null || data.lon == null) return;
       const ll = [Number(data.lat), Number(data.lon)];
+      if (homeSaved()) {
+        centerOnCar(ll);
+        return;
+      }
       const lib = mapLib();
       if (!homeMarker) {
         homeMarker = lib.marker(ll, {
