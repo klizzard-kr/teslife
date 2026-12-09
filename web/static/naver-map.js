@@ -374,6 +374,73 @@
       return Object.assign({ _divIcon: true }, opts || {});
     }
 
+    // Road levels for long periods: one Naver Polygon per level (4 shapes, not one per road).
+    // Each road becomes a ring that goes out along the road and back the same way, so the
+    // closing "Z" has no length and no road is joined to another. Fill is none, so only the
+    // stroke shows. The SDK draws, moves and redraws these shapes itself, the same way it
+    // drew the per-road Polylines before, so nothing of ours is left behind when the map moves.
+    var roadViews = [];
+    function roadRing(line) {
+      // [p0 .. pn, pn-1 .. p0]: out and back; at least 3 points, so the SDK keeps the ring.
+      var out = line.map(ll);
+      return out.concat(out.slice(0, -1).reverse());
+    }
+    function roadLevels(levels) {
+      var shapes = [];
+      (levels || []).forEach(function (lv, i) {
+        var rings = (lv.lines || []).filter(function (line) { return line && line.length > 1; }).map(roadRing);
+        if (!rings.length) return;
+        shapes.push(new maps.Polygon({
+          paths: rings,
+          strokeColor: lv.color || "#5b9fd6",
+          strokeWeight: lv.weight || 4,
+          strokeOpacity: lv.opacity == null ? 0.9 : lv.opacity,
+          strokeLineJoin: "round",
+          strokeLineCap: "round",
+          fillColor: "none",
+          fillOpacity: 0,
+          clickable: false,
+          zIndex: i
+        }));
+      });
+      var view = {
+        _kind: "roads",
+        _map: null,
+        _visible: true,
+        shapes: shapes,
+        _attach: function (map) {
+          var raw = map && (map._raw || map);
+          // Only one road drawing per map: drop any other one still on this map.
+          roadViews.slice().forEach(function (other) {
+            if (other !== view && other._rawMap === raw) other._detach();
+          });
+          view._map = map;
+          view._rawMap = raw;
+          shapes.forEach(function (s) { s.setMap(raw); s.setVisible(view._visible); });
+          if (roadViews.indexOf(view) < 0) roadViews.push(view);
+        },
+        _detach: function () {
+          shapes.forEach(function (s) { s.setMap(null); });
+          view._map = null;
+          view._rawMap = null;
+          var k = roadViews.indexOf(view);
+          if (k >= 0) roadViews.splice(k, 1);
+        },
+        addTo: function (target) {
+          if (target && target.addLayer) target.addLayer(view);
+          else view._attach(target);
+          return view;
+        },
+        setVisible: function (on) {
+          view._visible = !!on;
+          shapes.forEach(function (s) { s.setVisible(view._visible); });
+          return view;
+        },
+        closePopup: function () { return view; }
+      };
+      return view;
+    }
+
     function create(el, opts) {
       var raw = new maps.Map(el, {
         center: new maps.LatLng(36.5, 127.8),
@@ -460,6 +527,7 @@
       map: create,
       layerGroup: function () { return new Group(); },
       polyline: polyline,
+      roadLevels: roadLevels,
       circleMarker: circleMarker,
       htmlDot: htmlDot,
       marker: marker,
