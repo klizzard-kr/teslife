@@ -840,7 +840,9 @@
     .range-inputs { display: grid; grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr); gap: 6px; align-items: center; }
     .range-inputs > span { text-align: center; }
     .range-inputs input { text-align: center; padding: 0 4px; font-size: 0.95rem; -webkit-appearance: none; appearance: none; }
-    .range-inputs input::-webkit-date-and-time-value { text-align: center; }
+    .range-inputs input::-webkit-date-and-time-value { text-align: center; min-height: 100%; }
+    .range-inputs input::-webkit-datetime-edit,
+    .range-inputs input::-webkit-datetime-edit-fields-wrapper { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
     .range-inputs input:disabled { opacity: 0.45; }
     @media (max-width: 340px) { .range-inputs input { font-size: 0.85rem; padding: 0 2px; } }
     .loc-pin { background: #e8504a; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
@@ -881,9 +883,17 @@
     .ledger-total strong { font-size: 1.4rem; }
     .cat-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
     .wide-link { width: 100%; }
-    .eff-avg { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
-    .eff-num { font-size: 2rem; font-weight: 600; }
-    .eff-unit { color: var(--muted); font-size: 0.85rem; }
+    /* 주행 패턴 card: [추이] [패턴] tabs, month / weekday / hour bars */
+    .pat-view[hidden] { display: none !important; }
+    .pat-chart { touch-action: manipulation; }
+    .pat-chart .pat-bar { cursor: pointer; }
+    .pat-chart .pat-ring { stroke: var(--text); stroke-width: 2px; }
+    .pat-gap { margin-top: 12px; }
+    .pat-note { margin: 4px 0 0; font-size: 0.8rem; color: var(--text-secondary); min-height: 1.2em; }
+    .pat-note.muted { color: var(--muted); }
+    .pat-filter { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; margin: 0 0 8px; font-size: 0.85rem; color: var(--text-secondary); }
+    .pat-filter strong { color: var(--text); font-weight: 600; }
+    .pat-filter button { min-height: 32px; padding: 4px 12px; border-radius: 999px; font-size: 0.8rem; flex: 0 0 auto; }
     .loc-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
     .loc-search input { min-height: 44px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 1rem; min-width: 0; }
     .loc-results { display: grid; gap: 4px; }
@@ -1523,10 +1533,19 @@
         <p class="map-card-status" id="trips-map-status" hidden></p>
         <ul id="trips-event-list" class="trips-events"></ul>
       </section>
-      <section class="card" id="trips-eff">
-        <h2>전비</h2>
-        <div class="eff-avg hidden" id="eff-avg"><span class="eff-num" id="eff-num"></span><span class="eff-unit">km/kWh · 기간 평균</span></div>
-        <svg id="drv-trend" class="bchart hidden" viewBox="0 0 390 140" preserveAspectRatio="xMidYMid meet" aria-label="전비 추이"></svg>
+      <section class="card" id="trips-pattern">
+        <h2 data-i18n-en="Driving pattern">주행 패턴</h2>
+        <p id="pat-empty" class="chart-empty hidden" data-i18n-en="No trips in this period">이 기간에는 주행 기록이 없어요</p>
+        <div id="pat-body" class="pat-view" hidden>
+          <div class="pat-filter" id="pat-filter" aria-live="polite"></div>
+          <p class="bat-day-title" data-i18n-en="By month">월별</p>
+          <svg id="pat-month" class="bchart pat-chart" viewBox="0 0 390 150" preserveAspectRatio="xMidYMid meet" aria-label="월별 주행 거리"></svg>
+          <p class="bat-day-title pat-gap" data-i18n-en="By weekday">요일별</p>
+          <svg id="pat-week" class="bchart pat-chart" viewBox="0 0 390 150" preserveAspectRatio="xMidYMid meet" aria-label="요일별 주행 거리"></svg>
+          <p class="bat-day-title pat-gap" data-i18n-en="By hour">시간대별</p>
+          <svg id="pat-hour" class="bchart pat-chart" viewBox="0 0 390 180" preserveAspectRatio="xMidYMid meet" aria-label="시간대별 주행 거리"></svg>
+          <p class="pat-note muted" data-i18n-en="By trip start time · distance (km)">주행 시작 시각 기준 · 거리(km)</p>
+        </div>
       </section>
     </section>
 
@@ -2141,7 +2160,7 @@
   </div>
 
   <script src="/static/i18n.js?v=13"></script>
-  <script src="/static/naver-map.js?v=4"></script>
+  <script src="/static/naver-map.js?v=6"></script>
   <script>
     function mapLib() {
       const lib = window.__teslifeMapLib || window.L;
@@ -2455,8 +2474,13 @@
         });
       });
     }
-    const APP_VERSION = "v1.22.0"; // display constant only
+    const APP_VERSION = "v1.24.0"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.24.0", features: ["주행 패턴: [추이]·[패턴] 단추를 없애고 월별·요일별·시간대별 막대를 한 카드에 차례로 보여 줘요. 어느 막대를 눌러도 나머지 두 그래프가 그 조건으로 다시 그려지고, 위 줄에 '11월 · 토요일만 · 15 km · 2회'처럼 보여요", "시간대별 막대 위에도 거리(km)를 세로 글씨로 적어요"], fixes: ["주행 패턴: 0.05 km보다 짧은 거리는 0 대신 <0.1로 보여요"] },
+      { version: "1.23.2", features: [], fixes: ["주행 지도: '전체'·'올해' 지도를 움직이면 지나간 길이 한 벌 더 겹쳐 보이던 문제를 고쳤어요"] },
+      { version: "1.23.1", features: [], fixes: ["주행 지도: 기간을 '전체'나 '올해'로 골랐을 때 지도를 확대·축소하거나 끌면 버벅이던 문제를 고쳤어요. 길 색과 굵기는 그대로예요"] },
+      { version: "1.23.0", features: ["주행: 전비 카드 자리에 「주행 패턴」 카드가 생겼어요. [추이]는 달마다 달린 거리를, [패턴]은 요일별·시간대별(1시간씩 24칸) 달린 거리를 막대로 보여 줘요. 요일 막대를 누르면 그 요일의 시간대만, 시간 막대를 누르면 그 시간의 요일만 다시 그려요. 같은 막대를 한 번 더 누르면 풀려요"], fixes: [] },
+      { version: "1.22.1", features: [], fixes: ["주행 지도: 기간을 '전체'나 '올해'로 고르면 지나간 길이 지도에 다시 보여요. 색 안내는 그대로예요", "기간 선택: 시작일·종료일 칸의 날짜 글자를 칸의 세로 가운데에 맞춰요"] },
       { version: "1.22.0", features: ["타이어: 정비에서 보유 세트를 보고, 구매일·장착 주행거리·사용 기간을 확인해요. 세트를 추가·수정하고, 여름용과 겨울용을 바꾸면 달린 거리가 각 세트에 쌓여요", "정비: 워셔액과 브레이크 패드 이름에서 '점검'을 뺐어요. 휠 얼라인먼트는 '필요 시 점검'이에요"], fixes: ["현재 위치: 집이 있으면 위치 단추는 지도 중심만 차 위치로 옮겨요. 집 핀은 그대로예요. 안내 문구는 '차 위치로 이동해요'", "정비: 에어컨 제습제는 목록과 알림에서 빼요. 이미 있는 기록과 차계부는 남겨요"] },
       { version: "1.21.12", features: ["주행 지도: 색 안내 바탕을 조금 더 진하게 해서 글자가 잘 보이게 했어요"], fixes: ["주행 지도: 구간·이벤트·충전 정보창의 꼬리와 본문을 한 모양으로 그려, 반투명 바탕이 겹쳐 보이지 않게 했어요"] },
       { version: "1.21.11", features: ["주행 지도: 속도 구간을 20 미만, 20–50, 50–80, 80–100, 100 이상으로 나눠요. 20·50·80은 다음 구간, 100은 100 이상이에요"], fixes: ["주행 지도: 색 안내를 조금 더 작고 옅게 했어요. 구간 정보창은 조금 작게 하되, 바탕은 카드보다 조금만 밝고 색 안내보다 진해요"] },
@@ -4633,30 +4657,182 @@
       if (r.avg_speed != null) items.push(["평균 속도", Math.round(r.avg_speed) + " km/h"]);
       return items;
     }
-    let trendUnit = "day";
-    function drawDrvTrend(trend) {
-      const svg = document.getElementById("drv-trend");
-      const pts = (trend || []).filter(t => t.km_per_kwh != null);
-      const show = pts.length >= 1;
-      svg.classList.toggle("hidden", !show);
-      if (!show) { svg.innerHTML = ""; return; }
-      const W = 390, H = 140, L = 8, R = 8, T = 18, B = 22;
-      const max = Math.max(...pts.map(t => t.km_per_kwh || 0)) || 1;
-      const bw = (W - L - R) / pts.length;
-      let out = "";
-      pts.forEach((t, i) => {
-        const x = L + i * bw + bw * 0.2;
-        const label = trendUnit === "month" ? Number(t.from.slice(5, 7)) + "월" : Number(t.from.slice(5, 7)) + "/" + Number(t.from.slice(8, 10));
-        if (t.km_per_kwh != null) {
-          const h = (H - T - B) * t.km_per_kwh / max;
-          out += '<rect x="' + x.toFixed(1) + '" y="' + (H - B - h).toFixed(1) + '" width="' + (bw * 0.6).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + tone("chart-trip") + '" fill-opacity="' + (tone("chart-bar-opacity") || "1") + '"/>';
-          if (pts.length <= 12) out += '<text x="' + (x + bw * 0.3).toFixed(1) + '" y="' + (H - B - h - 4).toFixed(1) + '" text-anchor="middle" font-size="10" fill="' + tone("chart-axis") + '">' + fmt(t.km_per_kwh, 1) + "</text>";
-        }
-        const every = Math.ceil(pts.length / 8);  // at most ~8 axis labels
-        if (i % every === 0) out += '<text x="' + (x + bw * 0.3).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="10" fill="' + tone("chart-axis") + '">' + label + "</text>";
-      });
-      svg.innerHTML = out;
+    // ---------------------------------------------------------------- 주행 패턴 (월별 · 요일별 · 시간대별)
+    // Data: /api/trips/trend `monthly` (the month list of the period) and `pattern.months` (per KST month a
+    // 7 x 24 grid of km and trips, weekday Monday = 0 x start hour). The three charts filter each other:
+    // a picked month, weekday or hour limits the other two charts. The same bar again clears it. No extra request.
+    const PAT_WD_KO = ["월", "화", "수", "목", "금", "토", "일"];
+    const PAT_WD_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    let patData = null;      // last /api/trips/trend payload
+    let patKey = null;       // period the filter belongs to
+    let patSel = { m: null, wd: null, hr: null };
+    function patKm(v) {
+      const n = Number(v) || 0;
+      if (n > 0 && n < 0.05) return "<0.1";  // would read 0 or 0.0
+      return fmt(n, n >= 100 ? 0 : 1);
     }
+    function patWdName(i, long) {
+      if (uiLang() === "en") return long ? ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][i] : PAT_WD_EN[i];
+      return PAT_WD_KO[i] + (long ? "요일" : "");
+    }
+    function patHrName(h) { return uiLang() === "en" ? h + ":00" : h + "시"; }
+    function patMonths() {
+      return ((patData && patData.monthly) || []).map(m => m.month);
+    }
+    // cube[month][weekday][hour] = {km, n}; months with no trip are all zero
+    function patCube() {
+      const per = (patData && patData.pattern && patData.pattern.months) || {};
+      return patMonths().map(m => {
+        const g = per[m] || {};
+        const out = [];
+        for (let d = 0; d < 7; d++) {
+          out.push([]);
+          for (let h = 0; h < 24; h++) {
+            out[d].push({
+              km: Number(g.km && g.km[d] ? g.km[d][h] : 0) || 0,
+              n: Number(g.trips && g.trips[d] ? g.trips[d][h] : 0) || 0,
+            });
+          }
+        }
+        return out;
+      });
+    }
+    // Bars of each chart under the other two picks; `all` is the slice under all three picks.
+    function patSums(cube) {
+      const months = patMonths();
+      const mo = months.map(() => ({ km: 0, n: 0 }));
+      const wd = [], hr = [];
+      for (let d = 0; d < 7; d++) wd.push({ km: 0, n: 0 });
+      for (let h = 0; h < 24; h++) hr.push({ km: 0, n: 0 });
+      const all = { km: 0, n: 0 };
+      cube.forEach((g, mi) => {
+        const mOk = patSel.m == null || patSel.m === months[mi];
+        for (let d = 0; d < 7; d++) {
+          const dOk = patSel.wd == null || patSel.wd === d;
+          for (let h = 0; h < 24; h++) {
+            const c = g[d][h];
+            if (!c.n && !c.km) continue;
+            const hOk = patSel.hr == null || patSel.hr === h;
+            if (dOk && hOk) { mo[mi].km += c.km; mo[mi].n += c.n; }
+            if (mOk && hOk) { wd[d].km += c.km; wd[d].n += c.n; }
+            if (mOk && dOk) { hr[h].km += c.km; hr[h].n += c.n; }
+            if (mOk && dOk && hOk) { all.km += c.km; all.n += c.n; }
+          }
+        }
+      });
+      return { mo: mo, wd: wd, hr: hr, all: all };
+    }
+    // One vertical bar chart. items: [{km, n, label, key, axis}], picked: key or null.
+    // opts.values: km above each nonzero bar; opts.vertical: that km written upward so 24 narrow bars never overlap.
+    function patBars(svg, items, opts) {
+      const W = 390, H = opts.H, L = 8, R = 8, T = opts.vertical ? 34 : (opts.values ? 18 : 8), B = 22;
+      const innerW = W - L - R, innerH = H - T - B;
+      const max = Math.max(1, ...items.map(it => it.km));
+      const slot = innerW / Math.max(1, items.length);
+      const bw = Math.min(opts.maxBar || 34, slot * (opts.fill || 0.6));
+      const anyPick = opts.picked != null;
+      const barOp = tone("chart-bar-opacity") || "1";
+      let html = '<line x1="' + L + '" y1="' + (H - B) + '" x2="' + (W - R) + '" y2="' + (H - B) + '" stroke="' + tone("chart-grid") + '"></line>';
+      items.forEach((it, i) => {
+        const x0 = L + slot * i + (slot - bw) / 2;
+        const h = it.km > 0 ? Math.max(2, (it.km / max) * innerH) : 0;
+        const on = anyPick && it.key === opts.picked;
+        const dim = anyPick && !on;
+        html += '<g class="pat-bar" data-pat-key="' + it.key + '" role="button" aria-label="' + escHtml(it.label + " " + patKm(it.km) + " km") + '">' +
+          '<rect x="' + (L + slot * i).toFixed(1) + '" y="0" width="' + slot.toFixed(1) + '" height="' + H + '" fill="transparent"></rect>';
+        if (h > 0) {
+          html += '<rect x="' + x0.toFixed(1) + '" y="' + (H - B - h).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) +
+            '" rx="' + (bw >= 12 ? 3 : 2) + '" fill="' + tone("chart-trip") + '" fill-opacity="' + (dim ? 0.35 : barOp) + '"></rect>';
+          if (opts.vertical) {
+            const cx = x0 + bw / 2, ty = H - B - h - 4;
+            html += '<text x="' + cx.toFixed(1) + '" y="' + ty.toFixed(1) + '" class="pat-val" transform="rotate(-90 ' + cx.toFixed(1) + " " + ty.toFixed(1) + ')" fill="' + tone("chart-axis") +
+              '" font-size="10" text-anchor="start" dominant-baseline="central">' + escHtml(patKm(it.km)) + "</text>";
+          } else if (opts.values) {
+            html += '<text x="' + (x0 + bw / 2).toFixed(1) + '" y="' + (H - B - h - 5).toFixed(1) + '" class="pat-val" fill="' + tone("chart-axis") +
+              '" font-size="11" text-anchor="middle">' + escHtml(patKm(it.km)) + "</text>";
+          }
+        }
+        if (on) {
+          const rh = Math.max(h, 2);
+          html += '<rect class="pat-ring" x="' + (x0 - 1).toFixed(1) + '" y="' + (H - B - rh - 1).toFixed(1) + '" width="' + (bw + 2).toFixed(1) + '" height="' + (rh + 1).toFixed(1) +
+            '" rx="3" fill="none" vector-effect="non-scaling-stroke" pointer-events="none"></rect>';
+        }
+        if (it.axis != null) html += '<text x="' + (opts.axisStart ? x0 : x0 + bw / 2).toFixed(1) + '" y="' + (H - 7) + '" fill="' + (on ? tone("text") : tone("chart-axis")) +
+          '" font-size="11" text-anchor="' + (opts.axisStart ? "start" : "middle") + '">' + escHtml(it.axis) + "</text>";
+        html += "</g>";
+      });
+      svg.innerHTML = html;
+      svg.querySelectorAll("[data-pat-key]").forEach(g => {
+        g.addEventListener("click", () => opts.onPick(g.getAttribute("data-pat-key")));
+      });
+    }
+    function patMonthAxis(month, i, months) {
+      const y = month.slice(0, 4), m = Number(month.slice(5, 7));
+      const every = Math.ceil(months.length / 8);
+      if (i % every !== 0 && i !== months.length - 1) return null;
+      if (uiLang() === "en") return new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" }).format(new Date(month + "-01T00:00:00Z")) + (y !== seoulToday().slice(0, 4) ? " " + y.slice(2) : "");
+      return (y !== seoulToday().slice(0, 4) ? y.slice(2) + "." + m : m + "월");
+    }
+    function patMonthText(month) {
+      const y = month.slice(0, 4), m = Number(month.slice(5, 7));
+      if (uiLang() === "en") return new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" }).format(new Date(month + "-01T00:00:00Z")) + (y !== seoulToday().slice(0, 4) ? " " + y : "");
+      return (y !== seoulToday().slice(0, 4) ? y + "년 " : "") + m + "월";
+    }
+    function patCount(n) { return uiLang() === "en" ? n + (n === 1 ? " trip" : " trips") : n + "회"; }
+    function drawPattern() {
+      const cube = patCube();
+      const sums = patSums(cube);
+      const months = patMonths();
+      patBars(document.getElementById("pat-month"), sums.mo.map((v, i) => ({ km: v.km, n: v.n, key: months[i],
+        label: patMonthText(months[i]), axis: patMonthAxis(months[i], i, months) })),
+        { H: 150, values: months.length <= 12, maxBar: 40, picked: patSel.m,
+          onPick: (k) => patPick("m", k, sums.mo[months.indexOf(k)]) });
+      patBars(document.getElementById("pat-week"), sums.wd.map((v, d) => ({ km: v.km, n: v.n, key: String(d),
+        label: patWdName(d, true), axis: patWdName(d, false) })),
+        { H: 150, values: true, maxBar: 34, picked: patSel.wd == null ? null : String(patSel.wd),
+          onPick: (k) => patPick("wd", Number(k), sums.wd[Number(k)]) });
+      patBars(document.getElementById("pat-hour"), sums.hr.map((v, h) => ({ km: v.km, n: v.n, key: String(h),
+        label: patHrName(h), axis: h % 6 === 0 ? patHrName(h) : null })),
+        { H: 180, vertical: true, fill: 0.7, maxBar: 12, axisStart: true, picked: patSel.hr == null ? null : String(patSel.hr),
+          onPick: (k) => patPick("hr", Number(k), sums.hr[Number(k)]) });
+      // filter line: what is picked, and that slice's distance and trip count
+      const box = document.getElementById("pat-filter");
+      const parts = [];
+      if (patSel.m != null) parts.push(patMonthText(patSel.m));
+      if (patSel.wd != null) parts.push(patWdName(patSel.wd, true));
+      if (patSel.hr != null) parts.push(patHrName(patSel.hr));
+      const tail = " · " + escHtml(patKm(sums.all.km)) + " km · " + patCount(sums.all.n);
+      if (!parts.length) {
+        box.innerHTML = "<span>" + (uiLang() === "en" ? "All" : "전체") + tail +
+          "</span><span class='muted'>" + (uiLang() === "en" ? "Tap a bar to filter" : "막대를 누르면 골라 봐요") + "</span>";
+        return;
+      }
+      const what = uiLang() === "en" ? parts.join(" · ") + " only" : parts.join(" · ") + "만";
+      box.innerHTML = "<span><strong>" + escHtml(what) + "</strong>" + tail + "</span>" +
+        "<button type='button' id='pat-clear'>" + (uiLang() === "en" ? "Show all" : "전체 보기") + "</button>";
+      document.getElementById("pat-clear").addEventListener("click", () => { patSel = { m: null, wd: null, hr: null }; drawPattern(); });
+    }
+    function patPick(axis, v, slice) {
+      if (patSel[axis] === v) patSel[axis] = null;
+      else if (slice && slice.n > 0) patSel[axis] = v;
+      else return;  // an empty bar has nothing to show
+      drawPattern();
+    }
+    function paintPattern() {
+      const has = !!(patData && patData.trip_count);
+      // before the first answer nothing shows (no empty-state flash)
+      document.getElementById("pat-empty").classList.toggle("hidden", has || patData === null);
+      document.getElementById("pat-body").hidden = !has;
+      if (has) drawPattern();
+    }
+    function renderPattern(t, r) {
+      const key = r ? [r.from || "", r.to || "", r.recent || ""].join("|") : "";
+      if (key !== patKey) { patKey = key; patSel = { m: null, wd: null, hr: null }; }
+      patData = t || { trip_count: 0 };
+      if (patSel.m != null && patMonths().indexOf(patSel.m) < 0) patSel.m = null;
+      paintPattern();
+    }
+    try { localStorage.removeItem("teslife-pat-view"); } catch (e) {}  // the old [추이]/[패턴] choice
 
     async function refreshBattery() {
       const gen = ++batGen;
@@ -5646,6 +5822,7 @@
     }
     function drawTripRoutes(data, rows) {
       tripsLayer.clearLayers();
+      tripsRoadView = null;
       if (modeLayer) modeLayer.clearLayers();
       if (arrowLayer) arrowLayer.clearLayers();
       if (pickedEvents) { pickedEvents.remove(); pickedEvents = null; }
@@ -5683,13 +5860,28 @@
         syncMapTools();
       }
     }
+    let tripsRoadView = null;
     function drawRoadLevels(map, layer, data) {
       layer.clearLayers();
-      (data.levels || []).forEach((lv, i) => {
-        if (!lv.lines || !lv.lines.length) return;
+      tripsRoadView = null;
+      const lib = mapLib();
+      const levels = (data.levels || []).map((lv, i) => {
         const st = ROAD_LEVELS[i] || ROAD_LEVELS[ROAD_LEVELS.length - 1];
-        mapLib().polyline(lv.lines, { color: st.color, weight: st.weight, opacity: 0.9, interactive: false }).addTo(layer);
+        const lines = (lv.lines || []).filter(line => line && line.length > 1);
+        return { color: st.color, weight: st.weight, opacity: 0.9, lines: lines };
       });
+      if (lib.roadLevels) {
+        // Naver: one shape per level, drawn by the SDK (light level at the bottom).
+        // Thousands of separate lines made zoom and drag stutter.
+        tripsRoadView = lib.roadLevels(levels).addTo(layer);
+        tripsRoadView.setVisible(activeTab === "trips");
+      } else {
+        // Leaflet: one multi-line per level, drawn in level order on the canvas.
+        levels.forEach(lv => {
+          if (!lv.lines.length) return;
+          lib.polyline(lv.lines, { color: lv.color, weight: lv.weight, opacity: lv.opacity, interactive: false }).addTo(layer);
+        });
+      }
       fitTo(map, data.bounds);
     }
     function tripListEnergy(t) {
@@ -6006,14 +6198,7 @@
         renderTripRows(list.trips || []);
         setMoreVisible("trips-more", (list.trips || []).length, r.recent ? 0 : (list.total != null ? list.total : 0));
       }
-      renderTrend(trend, r);
-    }
-    function renderTrend(t, r) {
-      const eff = t && t.trip_count && t.km_per_kwh != null ? t.km_per_kwh : null;
-      document.getElementById("eff-num").textContent = eff != null ? fmt(eff, 1) : "";
-      document.getElementById("eff-avg").classList.toggle("hidden", eff == null);
-      trendUnit = t ? t.unit : "day";
-      drawDrvTrend(t ? t.trend || [] : []);
+      renderPattern(trend, r);
     }
 
     // ---------------------------------------------------------------- 충전
@@ -7411,6 +7596,7 @@
         if (push) history.pushState(null, "", hash);
         else history.replaceState(null, "", hash);
       }
+      if (tripsRoadView) tripsRoadView.setVisible(name === "trips");
       if (name === "trips" && tripsMap) setTimeout(() => tripsMap.invalidateSize(), 0);
       if (name === "charges" && chargesMap) setTimeout(() => chargesMap.invalidateSize(), 0);
       if (dirty.has(name)) refreshMenu(name);
@@ -8163,6 +8349,7 @@
         drawBatWeek(window.__lastBat.week || []);
         drawBatDay(window.__lastBat.hours || []);
       }
+      if (patData) paintPattern();
       chargeCurveCache.clear();
     }
     function applyThemeChoice(mode, persist) {
