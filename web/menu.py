@@ -251,17 +251,28 @@ def _monthly_km(rows: list[Any], date_to: str) -> list[dict[str, Any]]:
 
 
 def _week_hour(rows: list[Any]) -> dict[str, Any]:
-    """주행 패턴 · 패턴: km and trips per (KST weekday of the trip start, Monday = 0) x (start hour 0-23).
-    The page sums rows or columns of this 7 x 24 grid, so tapping a weekday or an hour needs no new request."""
-    km = [[0.0] * 24 for _ in range(7)]
-    n = [[0] * 24 for _ in range(7)]
+    """주행 패턴: km and trips per (KST weekday of the trip start, Monday = 0) x (start hour 0-23),
+    for the whole range and again per KST month (`months`, only months with a trip). The page sums
+    these grids, so tapping a month, a weekday or an hour needs no new request."""
+    def blank() -> tuple[list[list[float]], list[list[int]]]:
+        return [[0.0] * 24 for _ in range(7)], [[0] * 24 for _ in range(7)]
+
+    km, n = blank()
+    per: dict[str, tuple[list[list[float]], list[list[int]]]] = {}
     for r in rows:
         if not r["start_ts"]:
             continue
         dt = _kst_dt(r["start_ts"])
-        km[dt.weekday()][dt.hour] += float(r["km"] or 0)
-        n[dt.weekday()][dt.hour] += 1
-    return {"km": [[round(v, 2) for v in row] for row in km], "trips": n}
+        v = float(r["km"] or 0)
+        mk, mn = per.setdefault(dt.strftime("%Y-%m"), blank())
+        for g_km, g_n in ((km, n), (mk, mn)):
+            g_km[dt.weekday()][dt.hour] += v
+            g_n[dt.weekday()][dt.hour] += 1
+
+    def out(g_km: list[list[float]], g_n: list[list[int]]) -> dict[str, Any]:
+        return {"km": [[round(v, 2) for v in row] for row in g_km], "trips": g_n}
+
+    return {**out(km, n), "months": {m: out(*per[m]) for m in sorted(per)}}
 
 
 def _charge_rows(conn: sqlite3.Connection, vid: str, date_from: str | None, date_to: str | None,

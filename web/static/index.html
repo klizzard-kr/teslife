@@ -884,8 +884,6 @@
     .cat-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
     .wide-link { width: 100%; }
     /* 주행 패턴 card: [추이] [패턴] tabs, month / weekday / hour bars */
-    .pat-seg { margin: 0 0 12px; }
-    .pat-seg button { min-height: 40px; padding: 6px 4px; }
     .pat-view[hidden] { display: none !important; }
     .pat-chart { touch-action: manipulation; }
     .pat-chart .pat-bar { cursor: pointer; }
@@ -1537,22 +1535,15 @@
       </section>
       <section class="card" id="trips-pattern">
         <h2 data-i18n-en="Driving pattern">주행 패턴</h2>
-        <div class="seg pat-seg" id="pat-seg" role="tablist" aria-label="주행 패턴 보기">
-          <button type="button" role="tab" id="pat-tab-trend" data-pat-view="trend" class="active" aria-selected="true" data-i18n-en="Trend">추이</button>
-          <button type="button" role="tab" id="pat-tab-pattern" data-pat-view="pattern" aria-selected="false" data-i18n-en="Pattern">패턴</button>
-        </div>
         <p id="pat-empty" class="chart-empty hidden" data-i18n-en="No trips in this period">이 기간에는 주행 기록이 없어요</p>
-        <div id="pat-trend-view" class="pat-view">
-          <p class="bat-day-title" data-i18n-en="Distance by month">월별 주행 거리</p>
-          <svg id="pat-month" class="bchart pat-chart" viewBox="0 0 390 160" preserveAspectRatio="xMidYMid meet" aria-label="월별 주행 거리"></svg>
-          <p class="pat-note" id="pat-month-note" aria-live="polite"></p>
-        </div>
-        <div id="pat-pattern-view" class="pat-view" hidden>
+        <div id="pat-body" class="pat-view" hidden>
           <div class="pat-filter" id="pat-filter" aria-live="polite"></div>
-          <p class="bat-day-title" data-i18n-en="By weekday">요일별</p>
+          <p class="bat-day-title" data-i18n-en="By month">월별</p>
+          <svg id="pat-month" class="bchart pat-chart" viewBox="0 0 390 150" preserveAspectRatio="xMidYMid meet" aria-label="월별 주행 거리"></svg>
+          <p class="bat-day-title pat-gap" data-i18n-en="By weekday">요일별</p>
           <svg id="pat-week" class="bchart pat-chart" viewBox="0 0 390 150" preserveAspectRatio="xMidYMid meet" aria-label="요일별 주행 거리"></svg>
           <p class="bat-day-title pat-gap" data-i18n-en="By hour">시간대별</p>
-          <svg id="pat-hour" class="bchart pat-chart" viewBox="0 0 390 150" preserveAspectRatio="xMidYMid meet" aria-label="시간대별 주행 거리"></svg>
+          <svg id="pat-hour" class="bchart pat-chart" viewBox="0 0 390 180" preserveAspectRatio="xMidYMid meet" aria-label="시간대별 주행 거리"></svg>
           <p class="pat-note muted" data-i18n-en="By trip start time · distance (km)">주행 시작 시각 기준 · 거리(km)</p>
         </div>
       </section>
@@ -2483,8 +2474,9 @@
         });
       });
     }
-    const APP_VERSION = "v1.23.2"; // display constant only
+    const APP_VERSION = "v1.24.0"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.24.0", features: ["주행 패턴: [추이]·[패턴] 단추를 없애고 월별·요일별·시간대별 막대를 한 카드에 차례로 보여 줘요. 어느 막대를 눌러도 나머지 두 그래프가 그 조건으로 다시 그려지고, 위 줄에 '11월 · 토요일만 · 15 km · 2회'처럼 보여요", "시간대별 막대 위에도 거리(km)를 세로 글씨로 적어요"], fixes: ["주행 패턴: 0.05 km보다 짧은 거리는 0 대신 <0.1로 보여요"] },
       { version: "1.23.2", features: [], fixes: ["주행 지도: '전체'·'올해' 지도를 움직이면 지나간 길이 한 벌 더 겹쳐 보이던 문제를 고쳤어요"] },
       { version: "1.23.1", features: [], fixes: ["주행 지도: 기간을 '전체'나 '올해'로 골랐을 때 지도를 확대·축소하거나 끌면 버벅이던 문제를 고쳤어요. 길 색과 굵기는 그대로예요"] },
       { version: "1.23.0", features: ["주행: 전비 카드 자리에 「주행 패턴」 카드가 생겼어요. [추이]는 달마다 달린 거리를, [패턴]은 요일별·시간대별(1시간씩 24칸) 달린 거리를 막대로 보여 줘요. 요일 막대를 누르면 그 요일의 시간대만, 시간 막대를 누르면 그 시간의 요일만 다시 그려요. 같은 막대를 한 번 더 누르면 풀려요"], fixes: [] },
@@ -4665,20 +4657,18 @@
       if (r.avg_speed != null) items.push(["평균 속도", Math.round(r.avg_speed) + " km/h"]);
       return items;
     }
-    // ---------------------------------------------------------------- 주행 패턴 (추이 · 패턴)
-    // Data: /api/trips/trend `monthly` (km per KST month) and `pattern` (7 x 24 grid of km and trips,
-    // weekday Monday = 0 x start hour). Tapping a weekday filters the hour bars, tapping an hour
-    // filters the weekday bars; the same bar again clears it. No extra request.
+    // ---------------------------------------------------------------- 주행 패턴 (월별 · 요일별 · 시간대별)
+    // Data: /api/trips/trend `monthly` (the month list of the period) and `pattern.months` (per KST month a
+    // 7 x 24 grid of km and trips, weekday Monday = 0 x start hour). The three charts filter each other:
+    // a picked month, weekday or hour limits the other two charts. The same bar again clears it. No extra request.
     const PAT_WD_KO = ["월", "화", "수", "목", "금", "토", "일"];
     const PAT_WD_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    let patView = "trend";
-    try { if (localStorage.getItem("teslife-pat-view") === "pattern") patView = "pattern"; } catch (e) {}
     let patData = null;      // last /api/trips/trend payload
     let patKey = null;       // period the filter belongs to
-    let patSel = { wd: null, hr: null };
-    let patMonthPick = null; // tapped month (YYYY-MM)
+    let patSel = { m: null, wd: null, hr: null };
     function patKm(v) {
       const n = Number(v) || 0;
+      if (n > 0 && n < 0.05) return "<0.1";  // would read 0 or 0.0
       return fmt(n, n >= 100 ? 0 : 1);
     }
     function patWdName(i, long) {
@@ -4686,36 +4676,56 @@
       return PAT_WD_KO[i] + (long ? "요일" : "");
     }
     function patHrName(h) { return uiLang() === "en" ? h + ":00" : h + "시"; }
-    function patGrid() {
-      const p = patData && patData.pattern;
-      const km = [], n = [];
-      for (let d = 0; d < 7; d++) {
-        km.push([]); n.push([]);
-        for (let h = 0; h < 24; h++) {
-          km[d].push(Number(p && p.km && p.km[d] ? p.km[d][h] : 0) || 0);
-          n[d].push(Number(p && p.trips && p.trips[d] ? p.trips[d][h] : 0) || 0);
+    function patMonths() {
+      return ((patData && patData.monthly) || []).map(m => m.month);
+    }
+    // cube[month][weekday][hour] = {km, n}; months with no trip are all zero
+    function patCube() {
+      const per = (patData && patData.pattern && patData.pattern.months) || {};
+      return patMonths().map(m => {
+        const g = per[m] || {};
+        const out = [];
+        for (let d = 0; d < 7; d++) {
+          out.push([]);
+          for (let h = 0; h < 24; h++) {
+            out[d].push({
+              km: Number(g.km && g.km[d] ? g.km[d][h] : 0) || 0,
+              n: Number(g.trips && g.trips[d] ? g.trips[d][h] : 0) || 0,
+            });
+          }
         }
-      }
-      return { km: km, n: n };
+        return out;
+      });
     }
-    // weekday bars for the picked hour (or all hours); hour bars for the picked weekday (or all days)
-    function patSums(g) {
+    // Bars of each chart under the other two picks; `all` is the slice under all three picks.
+    function patSums(cube) {
+      const months = patMonths();
+      const mo = months.map(() => ({ km: 0, n: 0 }));
       const wd = [], hr = [];
-      for (let d = 0; d < 7; d++) {
-        let km = 0, n = 0;
-        for (let h = 0; h < 24; h++) if (patSel.hr == null || patSel.hr === h) { km += g.km[d][h]; n += g.n[d][h]; }
-        wd.push({ km: km, n: n });
-      }
-      for (let h = 0; h < 24; h++) {
-        let km = 0, n = 0;
-        for (let d = 0; d < 7; d++) if (patSel.wd == null || patSel.wd === d) { km += g.km[d][h]; n += g.n[d][h]; }
-        hr.push({ km: km, n: n });
-      }
-      return { wd: wd, hr: hr };
+      for (let d = 0; d < 7; d++) wd.push({ km: 0, n: 0 });
+      for (let h = 0; h < 24; h++) hr.push({ km: 0, n: 0 });
+      const all = { km: 0, n: 0 };
+      cube.forEach((g, mi) => {
+        const mOk = patSel.m == null || patSel.m === months[mi];
+        for (let d = 0; d < 7; d++) {
+          const dOk = patSel.wd == null || patSel.wd === d;
+          for (let h = 0; h < 24; h++) {
+            const c = g[d][h];
+            if (!c.n && !c.km) continue;
+            const hOk = patSel.hr == null || patSel.hr === h;
+            if (dOk && hOk) { mo[mi].km += c.km; mo[mi].n += c.n; }
+            if (mOk && hOk) { wd[d].km += c.km; wd[d].n += c.n; }
+            if (mOk && dOk) { hr[h].km += c.km; hr[h].n += c.n; }
+            if (mOk && dOk && hOk) { all.km += c.km; all.n += c.n; }
+          }
+        }
+      });
+      return { mo: mo, wd: wd, hr: hr, all: all };
     }
-    // One vertical bar chart. items: [{km, n, label, key}], picked: key or null.
+    // One vertical bar chart. items: [{km, n, label, key, axis}], picked: key or null.
+    // opts.values: km above each nonzero bar; opts.vertical: that km written upward so 24 narrow bars never overlap.
     function patBars(svg, items, opts) {
-      const W = 390, H = opts.H, L = 8, R = 8, T = opts.values ? 18 : 8, B = 22;
+      const W = 390, H = opts.H, L = 8, R = 8, T = opts.vertical ? 34 : (opts.values ? 18 : 8), B = 22;
       const innerW = W - L - R, innerH = H - T - B;
       const max = Math.max(1, ...items.map(it => it.km));
       const slot = innerW / Math.max(1, items.length);
@@ -4733,8 +4743,14 @@
         if (h > 0) {
           html += '<rect x="' + x0.toFixed(1) + '" y="' + (H - B - h).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) +
             '" rx="' + (bw >= 12 ? 3 : 2) + '" fill="' + tone("chart-trip") + '" fill-opacity="' + (dim ? 0.35 : barOp) + '"></rect>';
-          if (opts.values) html += '<text x="' + (x0 + bw / 2).toFixed(1) + '" y="' + (H - B - h - 5).toFixed(1) + '" fill="' + tone("chart-axis") +
-            '" font-size="11" text-anchor="middle">' + patKm(it.km) + "</text>";
+          if (opts.vertical) {
+            const cx = x0 + bw / 2, ty = H - B - h - 4;
+            html += '<text x="' + cx.toFixed(1) + '" y="' + ty.toFixed(1) + '" class="pat-val" transform="rotate(-90 ' + cx.toFixed(1) + " " + ty.toFixed(1) + ')" fill="' + tone("chart-axis") +
+              '" font-size="10" text-anchor="start" dominant-baseline="central">' + escHtml(patKm(it.km)) + "</text>";
+          } else if (opts.values) {
+            html += '<text x="' + (x0 + bw / 2).toFixed(1) + '" y="' + (H - B - h - 5).toFixed(1) + '" class="pat-val" fill="' + tone("chart-axis") +
+              '" font-size="11" text-anchor="middle">' + escHtml(patKm(it.km)) + "</text>";
+          }
         }
         if (on) {
           const rh = Math.max(h, 2);
@@ -4759,91 +4775,64 @@
     }
     function patMonthText(month) {
       const y = month.slice(0, 4), m = Number(month.slice(5, 7));
-      if (uiLang() === "en") return new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(month + "-01T00:00:00Z")) + " " + y;
+      if (uiLang() === "en") return new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" }).format(new Date(month + "-01T00:00:00Z")) + (y !== seoulToday().slice(0, 4) ? " " + y : "");
       return (y !== seoulToday().slice(0, 4) ? y + "년 " : "") + m + "월";
     }
     function patCount(n) { return uiLang() === "en" ? n + (n === 1 ? " trip" : " trips") : n + "회"; }
-    function drawPatMonth() {
-      const svg = document.getElementById("pat-month");
-      const months = (patData && patData.monthly) || [];
-      if (patMonthPick && !months.some(m => m.month === patMonthPick)) patMonthPick = null;
-      patBars(svg, months.map((m, i) => ({ km: Number(m.km) || 0, n: m.trips || 0, key: m.month,
-        label: patMonthText(m.month), axis: patMonthAxis(m.month, i, months) })),
-        { H: 160, values: months.length <= 12, maxBar: 40, picked: patMonthPick,
-          onPick: (k) => { patMonthPick = patMonthPick === k ? null : k; drawPatMonth(); } });
-      const note = document.getElementById("pat-month-note");
-      const m = months.find(x => x.month === patMonthPick);
-      note.textContent = m ? patMonthText(m.month) + " · " + patKm(m.km) + " km · " + patCount(m.trips || 0)
-        : (months.length ? (uiLang() === "en" ? "Tap a bar for the trip count" : "막대를 누르면 횟수가 보여요") : "");
-    }
-    function drawPatPattern() {
-      const g = patGrid();
-      const sums = patSums(g);
+    function drawPattern() {
+      const cube = patCube();
+      const sums = patSums(cube);
+      const months = patMonths();
+      patBars(document.getElementById("pat-month"), sums.mo.map((v, i) => ({ km: v.km, n: v.n, key: months[i],
+        label: patMonthText(months[i]), axis: patMonthAxis(months[i], i, months) })),
+        { H: 150, values: months.length <= 12, maxBar: 40, picked: patSel.m,
+          onPick: (k) => patPick("m", k, sums.mo[months.indexOf(k)]) });
       patBars(document.getElementById("pat-week"), sums.wd.map((v, d) => ({ km: v.km, n: v.n, key: String(d),
         label: patWdName(d, true), axis: patWdName(d, false) })),
         { H: 150, values: true, maxBar: 34, picked: patSel.wd == null ? null : String(patSel.wd),
           onPick: (k) => patPick("wd", Number(k), sums.wd[Number(k)]) });
       patBars(document.getElementById("pat-hour"), sums.hr.map((v, h) => ({ km: v.km, n: v.n, key: String(h),
         label: patHrName(h), axis: h % 6 === 0 ? patHrName(h) : null })),
-        { H: 150, values: false, fill: 0.7, maxBar: 12, axisStart: true, picked: patSel.hr == null ? null : String(patSel.hr),
+        { H: 180, vertical: true, fill: 0.7, maxBar: 12, axisStart: true, picked: patSel.hr == null ? null : String(patSel.hr),
           onPick: (k) => patPick("hr", Number(k), sums.hr[Number(k)]) });
-      // filter line: what is picked, and the picked slice's distance and trip count
+      // filter line: what is picked, and that slice's distance and trip count
       const box = document.getElementById("pat-filter");
       const parts = [];
+      if (patSel.m != null) parts.push(patMonthText(patSel.m));
       if (patSel.wd != null) parts.push(patWdName(patSel.wd, true));
       if (patSel.hr != null) parts.push(patHrName(patSel.hr));
+      const tail = " · " + escHtml(patKm(sums.all.km)) + " km · " + patCount(sums.all.n);
       if (!parts.length) {
-        let km = 0, n = 0;
-        sums.wd.forEach(v => { km += v.km; n += v.n; });
-        box.innerHTML = "<span>" + (uiLang() === "en" ? "All · " : "전체 · ") + patKm(km) + " km · " + patCount(n) +
+        box.innerHTML = "<span>" + (uiLang() === "en" ? "All" : "전체") + tail +
           "</span><span class='muted'>" + (uiLang() === "en" ? "Tap a bar to filter" : "막대를 누르면 골라 봐요") + "</span>";
         return;
       }
-      let km = 0, n = 0;
-      for (let d = 0; d < 7; d++) for (let h = 0; h < 24; h++) {
-        if ((patSel.wd == null || patSel.wd === d) && (patSel.hr == null || patSel.hr === h)) { km += g.km[d][h]; n += g.n[d][h]; }
-      }
       const what = uiLang() === "en" ? parts.join(" · ") + " only" : parts.join(" · ") + "만";
-      box.innerHTML = "<span><strong>" + escHtml(what) + "</strong> · " + patKm(km) + " km · " + patCount(n) + "</span>" +
+      box.innerHTML = "<span><strong>" + escHtml(what) + "</strong>" + tail + "</span>" +
         "<button type='button' id='pat-clear'>" + (uiLang() === "en" ? "Show all" : "전체 보기") + "</button>";
-      document.getElementById("pat-clear").addEventListener("click", () => { patSel = { wd: null, hr: null }; drawPatPattern(); });
+      document.getElementById("pat-clear").addEventListener("click", () => { patSel = { m: null, wd: null, hr: null }; drawPattern(); });
     }
     function patPick(axis, v, slice) {
       if (patSel[axis] === v) patSel[axis] = null;
       else if (slice && slice.n > 0) patSel[axis] = v;
       else return;  // an empty bar has nothing to show
-      drawPatPattern();
-    }
-    function showPatView(view) {
-      patView = view === "pattern" ? "pattern" : "trend";
-      try { localStorage.setItem("teslife-pat-view", patView); } catch (e) {}
-      document.querySelectorAll("#pat-seg [data-pat-view]").forEach(b => {
-        const on = b.getAttribute("data-pat-view") === patView;
-        b.classList.toggle("active", on);
-        b.setAttribute("aria-selected", String(on));
-      });
-      paintPattern();
+      drawPattern();
     }
     function paintPattern() {
       const has = !!(patData && patData.trip_count);
       // before the first answer nothing shows (no empty-state flash)
       document.getElementById("pat-empty").classList.toggle("hidden", has || patData === null);
-      document.getElementById("pat-trend-view").hidden = !has || patView !== "trend";
-      document.getElementById("pat-pattern-view").hidden = !has || patView !== "pattern";
-      if (!has) return;
-      if (patView === "trend") drawPatMonth();
-      else drawPatPattern();
+      document.getElementById("pat-body").hidden = !has;
+      if (has) drawPattern();
     }
     function renderPattern(t, r) {
       const key = r ? [r.from || "", r.to || "", r.recent || ""].join("|") : "";
-      if (key !== patKey) { patKey = key; patSel = { wd: null, hr: null }; patMonthPick = null; }
+      if (key !== patKey) { patKey = key; patSel = { m: null, wd: null, hr: null }; }
       patData = t || { trip_count: 0 };
+      if (patSel.m != null && patMonths().indexOf(patSel.m) < 0) patSel.m = null;
       paintPattern();
     }
-    document.querySelectorAll("#pat-seg [data-pat-view]").forEach(b => {
-      b.addEventListener("click", () => showPatView(b.getAttribute("data-pat-view")));
-    });
-    showPatView(patView);
+    try { localStorage.removeItem("teslife-pat-view"); } catch (e) {}  // the old [추이]/[패턴] choice
 
     async function refreshBattery() {
       const gen = ++batGen;
