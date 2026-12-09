@@ -212,7 +212,67 @@ def trips_trend(conn: sqlite3.Connection, vid: str, date_from: str | None, date_
             continue
         trend.append({"from": key, "km": sm["km"], "km_per_kwh": sm["km_per_kwh"], "trips": sm["trip_count"]})
     return {"vehicle_id": vid, "from": date_from, "to": date_to, "unit": unit, "days": days,
-            **summarize(rows), "trend": trend}
+            **summarize(rows), "trend": trend,
+            "monthly": _monthly_km(rows, date_to), "pattern": _week_hour(rows)}
+
+
+def _kst_dt(ts: str) -> datetime:
+    s = ts[:-1] + "+00:00" if ts.endswith("Z") else ts
+    dt = datetime.fromisoformat(s)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(KST)
+
+
+def _monthly_km(rows: list[Any], date_to: str) -> list[dict[str, Any]]:
+    """주행 패턴 · 추이: km and trips per KST month (by trip start), from the first trip's month
+    to the month of `date_to`. Months with no trip are kept as 0 so the bars stay evenly spaced."""
+    sums: dict[str, list[float]] = {}
+    for r in rows:
+        if not r["start_ts"]:
+            continue
+        key = _kst_dt(r["start_ts"]).strftime("%Y-%m")
+        acc = sums.setdefault(key, [0.0, 0])
+        acc[0] += float(r["km"] or 0)
+        acc[1] += 1
+    if not sums:
+        return []
+    y, m = (int(x) for x in min(sums).split("-"))
+    last = max(max(sums), date_to[:7])
+    out = []
+    while True:
+        key = f"{y:04d}-{m:02d}"
+        km, n = sums.get(key, [0.0, 0])
+        out.append({"month": key, "km": round(km, 2), "trips": int(n)})
+        if key >= last or len(out) >= 240:
+            break
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def _week_hour(rows: list[Any]) -> dict[str, Any]:
+    """주행 패턴: km and trips per (KST weekday of the trip start, Monday = 0) x (start hour 0-23),
+    for the whole range and again per KST month (`months`, only months with a trip). The page sums
+    these grids, so tapping a month, a weekday or an hour needs no new request."""
+    def blank() -> tuple[list[list[float]], list[list[int]]]:
+        return [[0.0] * 24 for _ in range(7)], [[0] * 24 for _ in range(7)]
+
+    km, n = blank()
+    per: dict[str, tuple[list[list[float]], list[list[int]]]] = {}
+    for r in rows:
+        if not r["start_ts"]:
+            continue
+        dt = _kst_dt(r["start_ts"])
+        v = float(r["km"] or 0)
+        mk, mn = per.setdefault(dt.strftime("%Y-%m"), blank())
+        for g_km, g_n in ((km, n), (mk, mn)):
+            g_km[dt.weekday()][dt.hour] += v
+            g_n[dt.weekday()][dt.hour] += 1
+
+    def out(g_km: list[list[float]], g_n: list[list[int]]) -> dict[str, Any]:
+        return {"km": [[round(v, 2) for v in row] for row in g_km], "trips": g_n}
+
+    return {**out(km, n), "months": {m: out(*per[m]) for m in sorted(per)}}
 
 
 def _charge_rows(conn: sqlite3.Connection, vid: str, date_from: str | None, date_to: str | None,
