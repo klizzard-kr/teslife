@@ -2169,7 +2169,7 @@
   </div>
 
   <script src="/static/i18n.js?v=13"></script>
-  <script src="/static/naver-map.js?v=4"></script>
+  <script src="/static/naver-map.js?v=5"></script>
   <script>
     function mapLib() {
       const lib = window.__teslifeMapLib || window.L;
@@ -2483,8 +2483,9 @@
         });
       });
     }
-    const APP_VERSION = "v1.23.0"; // display constant only
+    const APP_VERSION = "v1.23.1"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.23.1", features: [], fixes: ["주행 지도: 기간을 '전체'나 '올해'로 골랐을 때 지도를 확대·축소하거나 끌면 버벅이던 문제를 고쳤어요. 길 색과 굵기는 그대로예요"] },
       { version: "1.23.0", features: ["주행: 전비 카드 자리에 「주행 패턴」 카드가 생겼어요. [추이]는 달마다 달린 거리를, [패턴]은 요일별·시간대별(1시간씩 24칸) 달린 거리를 막대로 보여 줘요. 요일 막대를 누르면 그 요일의 시간대만, 시간 막대를 누르면 그 시간의 요일만 다시 그려요. 같은 막대를 한 번 더 누르면 풀려요"], fixes: [] },
       { version: "1.22.1", features: [], fixes: ["주행 지도: 기간을 '전체'나 '올해'로 고르면 지나간 길이 지도에 다시 보여요. 색 안내는 그대로예요", "기간 선택: 시작일·종료일 칸의 날짜 글자를 칸의 세로 가운데에 맞춰요"] },
       { version: "1.22.0", features: ["타이어: 정비에서 보유 세트를 보고, 구매일·장착 주행거리·사용 기간을 확인해요. 세트를 추가·수정하고, 여름용과 겨울용을 바꾸면 달린 거리가 각 세트에 쌓여요", "정비: 워셔액과 브레이크 패드 이름에서 '점검'을 뺐어요. 휠 얼라인먼트는 '필요 시 점검'이에요"], fixes: ["현재 위치: 집이 있으면 위치 단추는 지도 중심만 차 위치로 옮겨요. 집 핀은 그대로예요. 안내 문구는 '차 위치로 이동해요'", "정비: 에어컨 제습제는 목록과 알림에서 빼요. 이미 있는 기록과 차계부는 남겨요"] },
@@ -5831,6 +5832,7 @@
     }
     function drawTripRoutes(data, rows) {
       tripsLayer.clearLayers();
+      tripsRoadView = null;
       if (modeLayer) modeLayer.clearLayers();
       if (arrowLayer) arrowLayer.clearLayers();
       if (pickedEvents) { pickedEvents.remove(); pickedEvents = null; }
@@ -5868,18 +5870,28 @@
         syncMapTools();
       }
     }
+    let tripsRoadView = null;
     function drawRoadLevels(map, layer, data) {
       layer.clearLayers();
-      (data.levels || []).forEach((lv, i) => {
-        if (!lv.lines || !lv.lines.length) return;
+      tripsRoadView = null;
+      const lib = mapLib();
+      const levels = (data.levels || []).map((lv, i) => {
         const st = ROAD_LEVELS[i] || ROAD_LEVELS[ROAD_LEVELS.length - 1];
-        // lv.lines holds many lines. The Naver map wrapper turns only one line's points into a path,
-        // so each line is drawn on its own (Leaflet draws both forms the same way).
-        lv.lines.forEach(line => {
-          if (!line || line.length < 2) return;
-          mapLib().polyline(line, { color: st.color, weight: st.weight, opacity: 0.9, interactive: false }).addTo(layer);
-        });
+        const lines = (lv.lines || []).filter(line => line && line.length > 1);
+        return { color: st.color, weight: st.weight, opacity: 0.9, lines: lines };
       });
+      if (lib.roadLevels) {
+        // Naver: one overlay with one SVG path per level (light level at the bottom).
+        // Thousands of separate lines made zoom and drag stutter.
+        tripsRoadView = lib.roadLevels(levels).addTo(layer);
+        tripsRoadView.setVisible(activeTab === "trips");
+      } else {
+        // Leaflet: one multi-line per level, drawn in level order on the canvas.
+        levels.forEach(lv => {
+          if (!lv.lines.length) return;
+          lib.polyline(lv.lines, { color: lv.color, weight: lv.weight, opacity: lv.opacity, interactive: false }).addTo(layer);
+        });
+      }
       fitTo(map, data.bounds);
     }
     function tripListEnergy(t) {
@@ -7594,6 +7606,7 @@
         if (push) history.pushState(null, "", hash);
         else history.replaceState(null, "", hash);
       }
+      if (tripsRoadView) tripsRoadView.setVisible(name === "trips");
       if (name === "trips" && tripsMap) setTimeout(() => tripsMap.invalidateSize(), 0);
       if (name === "charges" && chargesMap) setTimeout(() => chargesMap.invalidateSize(), 0);
       if (dirty.has(name)) refreshMenu(name);
