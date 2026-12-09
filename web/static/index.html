@@ -1535,7 +1535,7 @@
       </section>
       <section class="card" id="trips-pattern">
         <h2 data-i18n-en="Driving pattern">주행 패턴</h2>
-        <p id="pat-empty" class="chart-empty hidden" data-i18n-en="No trips in this period">이 기간에는 주행 기록이 없어요</p>
+        <p id="pat-empty" class="chart-empty hidden" data-i18n-en="No trips yet">아직 주행 기록이 없어요</p>
         <div id="pat-body" class="pat-view" hidden>
           <div class="pat-filter" id="pat-filter" aria-live="polite"></div>
           <p class="bat-day-title" data-i18n-en="By month">월별</p>
@@ -2474,8 +2474,9 @@
         });
       });
     }
-    const APP_VERSION = "v1.24.0"; // display constant only
+    const APP_VERSION = "v1.24.1"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.24.1", features: ["주행 패턴: 위 기간 버튼과 따로, 지금까지의 모든 주행 기록을 보여 줘요. 기간을 바꿔도 카드에서 고른 달·요일·시간은 그대로 남아요"], fixes: [] },
       { version: "1.24.0", features: ["주행 패턴: [추이]·[패턴] 단추를 없애고 월별·요일별·시간대별 막대를 한 카드에 차례로 보여 줘요. 어느 막대를 눌러도 나머지 두 그래프가 그 조건으로 다시 그려지고, 위 줄에 '11월 · 토요일만 · 15 km · 2회'처럼 보여요", "시간대별 막대 위에도 거리(km)를 세로 글씨로 적어요"], fixes: ["주행 패턴: 0.05 km보다 짧은 거리는 0 대신 <0.1로 보여요"] },
       { version: "1.23.2", features: [], fixes: ["주행 지도: '전체'·'올해' 지도를 움직이면 지나간 길이 한 벌 더 겹쳐 보이던 문제를 고쳤어요"] },
       { version: "1.23.1", features: [], fixes: ["주행 지도: 기간을 '전체'나 '올해'로 골랐을 때 지도를 확대·축소하거나 끌면 버벅이던 문제를 고쳤어요. 길 색과 굵기는 그대로예요"] },
@@ -4659,12 +4660,14 @@
     }
     // ---------------------------------------------------------------- 주행 패턴 (월별 · 요일별 · 시간대별)
     // Data: /api/trips/trend `monthly` (the month list of the period) and `pattern.months` (per KST month a
-    // 7 x 24 grid of km and trips, weekday Monday = 0 x start hour). The three charts filter each other:
+    // 7 x 24 grid of km and trips, weekday Monday = 0 x start hour). The card is independent of the 주행
+    // period, like the battery card on the 충전 tab: refreshPattern asks /api/trips/trend with no period,
+    // keeps the answer, and asks again only when data_rev says a row changed. The three charts filter each other:
     // a picked month, weekday or hour limits the other two charts. The same bar again clears it. No extra request.
     const PAT_WD_KO = ["월", "화", "수", "목", "금", "토", "일"];
     const PAT_WD_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     let patData = null;      // last /api/trips/trend payload
-    let patKey = null;       // period the filter belongs to
+    let patGen = 0;
     let patSel = { m: null, wd: null, hr: null };
     function patKm(v) {
       const n = Number(v) || 0;
@@ -4825,12 +4828,30 @@
       document.getElementById("pat-body").hidden = !has;
       if (has) drawPattern();
     }
-    function renderPattern(t, r) {
-      const key = r ? [r.from || "", r.to || "", r.recent || ""].join("|") : "";
-      if (key !== patKey) { patKey = key; patSel = { m: null, wd: null, hr: null }; }
+    function renderPattern(t) {
       patData = t || { trip_count: 0 };
       if (patSel.m != null && patMonths().indexOf(patSel.m) < 0) patSel.m = null;
       paintPattern();
+    }
+    // all trips, no period. dataRev = the data_rev of the cached answer, patPending = fetch in flight.
+    // A failed fetch keeps the last answer and is tried again on the next 주행 refresh.
+    let patRev;
+    let patPending = false;
+    async function refreshPattern() {
+      if (patPending || (patData !== null && patRev === dataRev)) return;
+      const gen = ++patGen;
+      patPending = true;
+      try {
+        const t = await fetchJson(apiPath("/api/trips/trend"));
+        if (gen !== patGen) return;
+        patRev = dataRev;
+        renderPattern(t);
+      } catch (e) {
+        if (gen !== patGen) return;
+        if (patData === null) renderPattern(null);
+      } finally {
+        if (gen === patGen) patPending = false;
+      }
     }
     try { localStorage.removeItem("teslife-pat-view"); } catch (e) {}  // the old [추이]/[패턴] choice
 
@@ -6156,7 +6177,6 @@
         months ? Promise.resolve(null) : fetchJson(apiPath("/api/map/routes", q)).then(d => { window.__tripMapFailed = false; return d; }).catch(() => { window.__tripMapFailed = true; return { routes: [] }; }),
         months ? fetchJson(apiPath("/api/trips/monthly", q)) : Promise.resolve(null),
         months ? fetchJson(apiPath("/api/map/roads", roadQ)).catch(() => null) : Promise.resolve(null),
-        fetchJson(apiPath("/api/trips/trend", q)).catch(() => null),
       ]);
       if (gen !== tripsGen) return;
       const regen = sum.regen_kwh == null ? null : fmt(sum.regen_kwh, 2) + " kWh" +
@@ -6198,7 +6218,7 @@
         renderTripRows(list.trips || []);
         setMoreVisible("trips-more", (list.trips || []).length, r.recent ? 0 : (list.total != null ? list.total : 0));
       }
-      renderPattern(trend, r);
+      refreshPattern();
     }
 
     // ---------------------------------------------------------------- 충전
