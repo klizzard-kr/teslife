@@ -425,7 +425,7 @@ class SelectionUiTests(unittest.TestCase):
 
 class TrendSectionsTests(unittest.TestCase):
     def test_pattern_card_replaces_eff_card(self) -> None:
-        # v1.23.0: the 전비 card is gone; 「주행 패턴」 with [추이] [패턴] sits in its place
+        # v1.23.0: the 전비 card is gone; 「주행 패턴」 sits in its place (v1.24.0: one card, no tabs)
         html = (ROOT / "web" / "static" / "index.html").read_text(encoding="utf-8")
         card = html[html.index('id="trips-pattern"'):html.index("</section>", html.index('id="trips-pattern"'))]
         self.assertIn(">주행 패턴</h2>", card)
