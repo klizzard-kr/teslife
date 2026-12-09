@@ -60,7 +60,7 @@ const ROAD_LEVELS = [
 
 class VersionTests(unittest.TestCase):
     def test_version_strings(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.24.0"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.1"', HTML)
         self.assertIn('{ version: "1.22.1"', HTML)
         self.assertIn('{ version: "1.22.0"', HTML)
 
