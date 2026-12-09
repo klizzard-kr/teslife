@@ -27,11 +27,11 @@ VID = "VINPATTERN"
 
 class VersionTests(unittest.TestCase):
     def test_version_strings(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.23.1"', HTML)
+        self.assertIn('const APP_VERSION = "v1.23.2"', HTML)
         self.assertIn('{ version: "1.23.0"', HTML)
         self.assertIn('{ version: "1.22.1"', HTML)
-        self.assertIn("현재 버전은 v1.23.1입니다.", README)
-        self.assertIn("화면의 제품 버전은 `v1.23.1`", DESIGN)
+        self.assertIn("현재 버전은 v1.23.2입니다.", README)
+        self.assertIn("화면의 제품 버전은 `v1.23.2`", DESIGN)
         self.assertIn("\n## v1.23.0\n", CHANGELOG)
 
 
