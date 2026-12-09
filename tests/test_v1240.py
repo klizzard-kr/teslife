@@ -27,12 +27,12 @@ VID = "VINPATTERN2"
 
 class VersionTests(unittest.TestCase):
     def test_version_strings(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.24.0"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.1"', HTML)
         self.assertIn('{ version: "1.24.0"', HTML)
         self.assertIn('{ version: "1.23.2"', HTML)
-        self.assertIn("현재 버전은 v1.24.0입니다.", README)
-        self.assertIn("화면의 제품 버전은 `v1.24.0`", DESIGN)
-        self.assertTrue(CHANGELOG.split("\n## ")[1].startswith("v1.24.0"))
+        self.assertIn("현재 버전은 v1.24.1입니다.", README)
+        self.assertIn("화면의 제품 버전은 `v1.24.1`", DESIGN)
+        self.assertIn("\n## v1.24.0\n", CHANGELOG)
 
 
 class CardMarkupTests(unittest.TestCase):
@@ -57,11 +57,12 @@ class CardMarkupTests(unittest.TestCase):
         self.assertTrue(base)
         self.assertIn("function drawRoadLevels(", HTML)
 
-    def test_refresh_uses_trend_payload_and_period(self) -> None:
+    def test_trips_refresh_asks_the_pattern_without_period(self) -> None:
+        # v1.24.1: the card loads all trips on its own (see tests/test_v1241.py)
         i = HTML.index("async function refreshTrips(")
         body = HTML[i:HTML.index("\n    }\n", i)]
-        self.assertIn('fetchJson(apiPath("/api/trips/trend", q))', body)
-        self.assertIn("renderPattern(trend, r);", body)
+        self.assertNotIn("/api/trips/trend", body)
+        self.assertIn("refreshPattern();", body)
 
 
 class ServerMonthGridTests(unittest.TestCase):
@@ -160,7 +161,7 @@ class PatternScriptTests(unittest.TestCase):
 
     def test_three_charts_and_values(self) -> None:
         out = self._run(r"""
-renderPattern(DATA, {from: "2026-10-01", to: "2026-12-09"});
+renderPattern(DATA);
 const bars = (id) => (els[id].innerHTML.match(/class="pat-bar"/g) || []).length;
 const vals = (id) => [...els[id].innerHTML.matchAll(/class="pat-val"[^>]*>([^<]*)</g)].map(x => x[1]);
 process.stdout.write(JSON.stringify({m: bars("pat-month"), w: bars("pat-week"), h: bars("pat-hour"),
@@ -188,7 +189,7 @@ process.stdout.write(JSON.stringify([patKm(0.03), patKm(0.049), patKm(0.05), pat
 
     def test_lt_label_is_escaped_in_bars(self) -> None:
         out = self._run(r"""
-renderPattern(DATA, {from: "2026-10-01", to: "2026-12-09"});
+renderPattern(DATA);
 patPick("m", "2026-12", {n: 3}); patPick("hr", 18, {n: 1});
 process.stdout.write(JSON.stringify({w: els["pat-week"].innerHTML, raw: /><0\.1</.test(els["pat-week"].innerHTML)}));
 """)
@@ -197,7 +198,7 @@ process.stdout.write(JSON.stringify({w: els["pat-week"].innerHTML, raw: /><0\.1<
 
     def test_three_way_filter(self) -> None:
         out = self._run(r"""
-renderPattern(DATA, {from: "2026-10-01", to: "2026-12-09"});
+renderPattern(DATA);
 const S = () => { const s = patSums(patCube()); return {mo: s.mo.map(v => +v.km.toFixed(2)), wd: s.wd.map(v => +v.km.toFixed(2)),
   hr18: +s.hr[18].km.toFixed(2), hr0: s.hr[0].km, all: [+s.all.km.toFixed(2), s.all.n]}; };
 const r = {};
@@ -206,7 +207,7 @@ patPick("wd", 5, {n: 1}); r.decSat = S(); r.decSatText = els["pat-filter"].inner
 patPick("hr", 18, {n: 1}); r.all3 = S(); r.all3Text = els["pat-filter"].innerHTML;
 patPick("m", "2026-12", {n: 1}); r.satHr = S();
 patPick("m", "2026-10", {n: 0}); r.emptyIgnored = patSel.m;
-renderPattern(DATA, {recent: 5}); r.cleared = patSel;
+renderPattern(DATA); r.cleared = patSel;  // v1.24.1: a new answer keeps the picks
 process.stdout.write(JSON.stringify(r));
 """)
         dec = out["dec"]
@@ -224,14 +225,14 @@ process.stdout.write(JSON.stringify(r));
         self.assertIn("전체 보기", out["all3Text"])
         self.assertEqual(out["satHr"]["all"], [3.03, 2])            # month cleared, Sat 18시 stays
         self.assertIsNone(out["emptyIgnored"])
-        self.assertEqual(out["cleared"], {"m": None, "wd": None, "hr": None})
+        self.assertEqual(out["cleared"], {"m": None, "wd": 5, "hr": 18})   # v1.24.1: a reload keeps the picks
 
     def test_empty_and_english(self) -> None:
         out = self._run(r"""
-renderPattern(null, {recent: 5});
+renderPattern(null);
 const empty = { shown: !els["pat-empty"]._cls.has("hidden"), body: els["pat-body"].hidden };
 LANG = "en";
-renderPattern(DATA, {from: "2026-10-01", to: "2026-12-09"});
+renderPattern(DATA);
 patPick("m", "2026-11", {n: 2});
 process.stdout.write(JSON.stringify({empty, week: els["pat-week"].innerHTML.includes(">Sat<"),
   hour: els["pat-hour"].innerHTML.includes(">18:00<"), month: els["pat-month"].innerHTML.includes(">Nov<"),
