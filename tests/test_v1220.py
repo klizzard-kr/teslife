@@ -37,9 +37,9 @@ def _between(src: str, start: str, end: str) -> str:
 
 class VersionTests(unittest.TestCase):
     def test_version_strings(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.22.0"', HTML)
-        self.assertIn("현재 버전은 v1.22.0입니다.", README)
-        self.assertIn("화면의 제품 버전은 `v1.22.0`", DESIGN)
+        self.assertIn('const APP_VERSION = "v1.23.0"', HTML)
+        self.assertIn("현재 버전은 v1.23.0입니다.", README)
+        self.assertIn("화면의 제품 버전은 `v1.23.0`", DESIGN)
         self.assertIn("## v1.22.0", CHANGELOG)
         self.assertIn('{ version: "1.22.0"', HTML)
 
