@@ -21,12 +21,12 @@ def _block(src: str, start: str, end_mark: str) -> str:
 
 class VersionTests(unittest.TestCase):
     def test_version_strings(self):
-        self.assertIn('const APP_VERSION = "v1.23.1"', HTML)
-        self.assertIn("현재 버전은 v1.23.1입니다.", README)
-        self.assertIn("화면의 제품 버전은 `v1.23.1`", DESIGN)
+        self.assertIn('const APP_VERSION = "v1.23.2"', HTML)
+        self.assertIn("현재 버전은 v1.23.2입니다.", README)
+        self.assertIn("화면의 제품 버전은 `v1.23.2`", DESIGN)
         self.assertIn("## v1.21.12", CHANGELOG)
         self.assertIn('{ version: "1.21.12"', HTML)
-        self.assertIn("/static/naver-map.js?v=5", HTML)
+        self.assertIn("/static/naver-map.js?v=6", HTML)
 
 
 class LegendStyleTests(unittest.TestCase):
