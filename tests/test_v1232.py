@@ -201,12 +201,12 @@ class NaverRoadShapesTests(unittest.TestCase):
 
 class SourceTests(unittest.TestCase):
     def test_versions(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.23.2"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.0"', HTML)
         self.assertIn('{ version: "1.23.2", features: [], fixes: [', HTML)
         self.assertIn('{ version: "1.23.1"', HTML)
-        self.assertIn("현재 버전은 v1.23.2입니다.", README)
-        self.assertIn("화면의 제품 버전은 `v1.23.2`", DESIGN)
-        self.assertTrue(CHANGELOG.split("\n## ")[1].startswith("v1.23.2"))
+        self.assertIn("현재 버전은 v1.24.0입니다.", README)
+        self.assertIn("화면의 제품 버전은 `v1.24.0`", DESIGN)
+        self.assertIn("\n## v1.23.2\n", CHANGELOG)
 
     def test_sdk_shapes_only(self) -> None:
         self.assertIn('<script src="/static/naver-map.js?v=6"></script>', HTML)
@@ -220,7 +220,7 @@ class SourceTests(unittest.TestCase):
 
     def test_docs(self) -> None:
         self.assertIn("`naver.maps.Polygon` 하나를 만든다", DESIGN)
-        self.assertIn("겹쳐 보이던 문제를 고쳤어요", CHANGELOG.split("\n## ")[1])
+        self.assertIn("겹쳐 보이던 문제를 고쳤어요", CHANGELOG.split("\n## v1.23.2\n")[1].split("\n## ")[0])
 
 
 if __name__ == "__main__":
