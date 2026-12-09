@@ -156,11 +156,11 @@ class LeafletRoadTests(unittest.TestCase):
 
 class SourceTests(unittest.TestCase):
     def test_versions(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.24.0"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.1"', HTML)
         self.assertIn('{ version: "1.23.1", features: [], fixes: [', HTML)  # note kept
         self.assertIn('{ version: "1.23.0"', HTML)
-        self.assertIn("현재 버전은 v1.24.0입니다.", README)
-        self.assertIn("화면의 제품 버전은 `v1.24.0`", DESIGN)
+        self.assertIn("현재 버전은 v1.24.1입니다.", README)
+        self.assertIn("화면의 제품 버전은 `v1.24.1`", DESIGN)
         self.assertIn("\n## v1.23.1\n", CHANGELOG)
         self.assertIn("\n## v1.23.0\n", CHANGELOG)
 
