@@ -374,132 +374,71 @@
       return Object.assign({ _divIcon: true }, opts || {});
     }
 
-    // Road levels for long periods: one OverlayView holding one <svg> with one <path> per level.
-    // Thousands of separate Polylines (one SVG each) made zoom and drag stutter on phones.
-    // Each line is its own sub-path (M x,y L ...), so no line is joined to another.
-    // The pane moves the svg while dragging; the SDK calls draw() after a zoom ends, and
-    // we redraw once on idle so the clipped area follows the view.
-    var SVG_NS = "http://www.w3.org/2000/svg";
+    // Road levels for long periods: one Naver Polygon per level (4 shapes, not one per road).
+    // Each road becomes a ring that goes out along the road and back the same way, so the
+    // closing "Z" has no length and no road is joined to another. Fill is none, so only the
+    // stroke shows. The SDK draws, moves and redraws these shapes itself, the same way it
+    // drew the per-road Polylines before, so nothing of ours is left behind when the map moves.
+    var roadViews = [];
+    function roadRing(line) {
+      // [p0 .. pn, pn-1 .. p0]: out and back; at least 3 points, so the SDK keeps the ring.
+      var out = line.map(ll);
+      return out.concat(out.slice(0, -1).reverse());
+    }
     function roadLevels(levels) {
-      var data = (levels || []).map(function (lv) {
-        return {
-          color: lv.color || "#5b9fd6",
-          // Naver Polyline strokes used parseInt(strokeWeight) px; keep the same look.
-          weight: parseInt(lv.weight || 4, 10),
-          opacity: lv.opacity == null ? 0.9 : lv.opacity,
-          lines: (lv.lines || []).filter(function (line) { return line && line.length > 1; })
-            .map(function (line) { return line.map(ll); })
-        };
+      var shapes = [];
+      (levels || []).forEach(function (lv, i) {
+        var rings = (lv.lines || []).filter(function (line) { return line && line.length > 1; }).map(roadRing);
+        if (!rings.length) return;
+        shapes.push(new maps.Polygon({
+          paths: rings,
+          strokeColor: lv.color || "#5b9fd6",
+          strokeWeight: lv.weight || 4,
+          strokeOpacity: lv.opacity == null ? 0.9 : lv.opacity,
+          strokeLineJoin: "round",
+          strokeLineCap: "round",
+          fillColor: "none",
+          fillOpacity: 0,
+          clickable: false,
+          zIndex: i
+        }));
       });
-      var maxWeight = data.reduce(function (m, lv) { return Math.max(m, lv.weight); }, 0);
-      function RoadView() {
-        this._svg = null;
-        this._paths = [];
-        this._visible = true;
-        this._idle = null;
-      }
-      RoadView.prototype = new maps.OverlayView();
-      RoadView.prototype.constructor = RoadView;
-      RoadView.prototype.onAdd = function () {
-        var svg = document.createElementNS(SVG_NS, "svg");
-        svg.setAttribute("class", "teslife-road-levels");
-        svg.setAttribute("overflow", "hidden");
-        svg.style.position = "absolute";
-        svg.style.overflow = "hidden";
-        svg.style.pointerEvents = "none";
-        svg.style.margin = "0";
-        svg.style.padding = "0";
-        svg.style.border = "0";
-        this._paths = data.map(function (lv) {
-          var path = document.createElementNS(SVG_NS, "path");
-          path.setAttribute("fill", "none");
-          path.setAttribute("stroke", lv.color);
-          path.setAttribute("stroke-width", String(lv.weight));
-          path.setAttribute("stroke-opacity", String(lv.opacity));
-          path.setAttribute("stroke-linejoin", "round");
-          path.setAttribute("stroke-linecap", "round");
-          path.style.pointerEvents = "none";
-          svg.appendChild(path);
-          return path;
-        });
-        this._svg = svg;
-        var panes = this.getPanes();
-        (panes.overlayLayer || panes.overlayImage).appendChild(svg);
-        var self = this;
-        var map = this.getMap();
-        if (map) this._idle = maps.Event.addListener(map, "idle", function () { self.draw(); });
+      var view = {
+        _kind: "roads",
+        _map: null,
+        _visible: true,
+        shapes: shapes,
+        _attach: function (map) {
+          var raw = map && (map._raw || map);
+          // Only one road drawing per map: drop any other one still on this map.
+          roadViews.slice().forEach(function (other) {
+            if (other !== view && other._rawMap === raw) other._detach();
+          });
+          view._map = map;
+          view._rawMap = raw;
+          shapes.forEach(function (s) { s.setMap(raw); s.setVisible(view._visible); });
+          if (roadViews.indexOf(view) < 0) roadViews.push(view);
+        },
+        _detach: function () {
+          shapes.forEach(function (s) { s.setMap(null); });
+          view._map = null;
+          view._rawMap = null;
+          var k = roadViews.indexOf(view);
+          if (k >= 0) roadViews.splice(k, 1);
+        },
+        addTo: function (target) {
+          if (target && target.addLayer) target.addLayer(view);
+          else view._attach(target);
+          return view;
+        },
+        setVisible: function (on) {
+          view._visible = !!on;
+          shapes.forEach(function (s) { s.setVisible(view._visible); });
+          return view;
+        },
+        closePopup: function () { return view; }
       };
-      RoadView.prototype.onRemove = function () {
-        if (this._idle) maps.Event.removeListener(this._idle);
-        this._idle = null;
-        if (this._svg && this._svg.parentNode) this._svg.parentNode.removeChild(this._svg);
-        this._svg = null;
-        this._paths = [];
-      };
-      RoadView.prototype.draw = function () {
-        var map = this.getMap();
-        var proj = this.getProjection && this.getProjection();
-        var svg = this._svg;
-        if (!map || !proj || !svg) return;
-        if (!this._visible) { svg.style.display = "none"; return; }
-        var size = map.getSize && map.getSize();
-        var w = size ? Number(size.width) : 0;
-        var h = size ? Number(size.height) : 0;
-        if (!(w > 0 && h > 0)) { svg.style.display = "none"; return; }  // hidden tab
-        svg.style.display = "";
-        // Clip to the view plus half a view on each side, so drags keep lines in sight.
-        var c = proj.fromCoordToOffset(map.getCenter());
-        var x0 = Math.floor(c.x - w), y0 = Math.floor(c.y - h);
-        var cw = Math.ceil(w * 2), ch = Math.ceil(h * 2);
-        svg.style.left = x0 + "px";
-        svg.style.top = y0 + "px";
-        svg.style.width = cw + "px";
-        svg.style.height = ch + "px";
-        svg.setAttribute("width", cw);
-        svg.setAttribute("height", ch);
-        svg.setAttribute("viewBox", x0 + " " + y0 + " " + cw + " " + ch);
-        var pad = maxWeight + 2;
-        var minX = x0 - pad, minY = y0 - pad, maxX = x0 + cw + pad, maxY = y0 + ch + pad;
-        for (var i = 0; i < data.length; i++) {
-          var parts = [];
-          var lines = data[i].lines;
-          for (var j = 0; j < lines.length; j++) {
-            var line = lines[j];
-            var pts = [];
-            var lx = null, ly = null;
-            var bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
-            for (var k = 0; k < line.length; k++) {
-              var o = proj.fromCoordToOffset(line[k]);
-              var x = Math.round(o.x), y = Math.round(o.y);
-              if (x < bx0) bx0 = x;
-              if (x > bx1) bx1 = x;
-              if (y < by0) by0 = y;
-              if (y > by1) by1 = y;
-              // Skip points closer than 1px to the last kept point; always keep the end.
-              if (lx !== null && k < line.length - 1 && Math.abs(x - lx) < 1 && Math.abs(y - ly) < 1) continue;
-              pts.push(x + "," + y);
-              lx = x; ly = y;
-            }
-            // A line whose box misses the clip box cannot show; leave it out of the path.
-            if (bx1 < minX || bx0 > maxX || by1 < minY || by0 > maxY) continue;
-            if (pts.length === 1) pts.push(pts[0]);
-            parts.push("M" + pts[0] + "L" + pts.slice(1).join(" "));
-          }
-          this._paths[i].setAttribute("d", parts.join(""));
-        }
-      };
-      RoadView.prototype.setVisible = function (on) {
-        this._visible = !!on;
-        if (this._svg) {
-          if (this._visible) this.draw();
-          else this._svg.style.display = "none";
-        }
-      };
-      var raw = new RoadView();
-      var overlay = new Overlay("roads", raw);
-      overlay.setVisible = function (on) { raw.setVisible(on); return overlay; };
-      overlay.getSvg = function () { return raw._svg; };
-      return overlay;
+      return view;
     }
 
     function create(el, opts) {

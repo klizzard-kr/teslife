@@ -2169,7 +2169,7 @@
   </div>
 
   <script src="/static/i18n.js?v=13"></script>
-  <script src="/static/naver-map.js?v=5"></script>
+  <script src="/static/naver-map.js?v=6"></script>
   <script>
     function mapLib() {
       const lib = window.__teslifeMapLib || window.L;
@@ -2483,8 +2483,9 @@
         });
       });
     }
-    const APP_VERSION = "v1.23.1"; // display constant only
+    const APP_VERSION = "v1.23.2"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.23.2", features: [], fixes: ["주행 지도: '전체'·'올해' 지도를 움직이면 지나간 길이 한 벌 더 겹쳐 보이던 문제를 고쳤어요"] },
       { version: "1.23.1", features: [], fixes: ["주행 지도: 기간을 '전체'나 '올해'로 골랐을 때 지도를 확대·축소하거나 끌면 버벅이던 문제를 고쳤어요. 길 색과 굵기는 그대로예요"] },
       { version: "1.23.0", features: ["주행: 전비 카드 자리에 「주행 패턴」 카드가 생겼어요. [추이]는 달마다 달린 거리를, [패턴]은 요일별·시간대별(1시간씩 24칸) 달린 거리를 막대로 보여 줘요. 요일 막대를 누르면 그 요일의 시간대만, 시간 막대를 누르면 그 시간의 요일만 다시 그려요. 같은 막대를 한 번 더 누르면 풀려요"], fixes: [] },
       { version: "1.22.1", features: [], fixes: ["주행 지도: 기간을 '전체'나 '올해'로 고르면 지나간 길이 지도에 다시 보여요. 색 안내는 그대로예요", "기간 선택: 시작일·종료일 칸의 날짜 글자를 칸의 세로 가운데에 맞춰요"] },
@@ -5881,7 +5882,7 @@
         return { color: st.color, weight: st.weight, opacity: 0.9, lines: lines };
       });
       if (lib.roadLevels) {
-        // Naver: one overlay with one SVG path per level (light level at the bottom).
+        // Naver: one shape per level, drawn by the SDK (light level at the bottom).
         // Thousands of separate lines made zoom and drag stutter.
         tripsRoadView = lib.roadLevels(levels).addTo(layer);
         tripsRoadView.setVisible(activeTab === "trips");
