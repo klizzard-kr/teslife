@@ -60,7 +60,7 @@ const ROAD_LEVELS = [
 
 class VersionTests(unittest.TestCase):
     def test_version_strings(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.23.0"', HTML)
+        self.assertIn('const APP_VERSION = "v1.23.1"', HTML)
         self.assertIn('{ version: "1.22.1"', HTML)
         self.assertIn('{ version: "1.22.0"', HTML)
 
@@ -83,39 +83,7 @@ class RoadLevelsDrawTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr[-800:])
         return json.loads(out.stdout)
 
-    def test_naver_gets_one_line_per_polyline(self) -> None:
-        # Use the real Naver wrapper source (ll, Overlay, Group, polyline) with a Naver stub.
-        wrapper = "(function (root) {\n  function asLeaflet(naver) {\n    var maps = naver.maps;\n"
-        body_ll = _script(NAVER, "    function ll(")
-        body_group = _between(NAVER, "    function Group()", "    function Overlay(")
-        body_overlay = _between(NAVER, "    function Overlay(", "    function strokeOf(")
-        body_stroke = _between(NAVER, "    function strokeOf(", "    function polyline(")
-        body_poly = _script(NAVER, "    function polyline(")
-        lib = (
-            wrapper + body_ll + body_group + body_overlay + body_stroke + body_poly +
-            "    return { polyline: polyline, layerGroup: function () { return new Group(); } };\n"
-            "  }\n  root.TeslifeNaver = { asLeaflet: asLeaflet };\n})(globalThis);\n"
-            "const naverLib = globalThis.TeslifeNaver.asLeaflet(naver);\n"
-            "function mapLib() { return naverLib; }\n"
-            "function summarize(layer) {\n"
-            "  const lines = layer.items.map(it => it._raw);\n"
-            "  const bad = lines.filter(p => (p.opts.path || []).some(pt => !pt || !isFinite(pt._lat) || !isFinite(pt._lng))).length;\n"
-            "  return { polylines: lines.length, bad_paths: bad,\n"
-            "    points: lines.map(p => p.opts.path.length), colors: lines.map(p => p.opts.strokeColor),\n"
-            "    weights: lines.map(p => p.opts.strokeWeight), on_map: lines.filter(p => p.map).length };\n"
-            "}\n"
-        )
-        r = self._run(lib)
-        f = r["first"]
-        self.assertEqual(f["polylines"], 4)       # 2 + 1 + 0 + 1 lines
-        self.assertEqual(f["bad_paths"], 0)       # no NaN coordinates
-        self.assertEqual(f["points"], [2, 3, 2, 2])
-        self.assertEqual(f["colors"], ["#7fb8ec", "#7fb8ec", "#3f8ad6", "#0b2f6b"])
-        self.assertEqual(f["weights"], [2.5, 2.5, 3.5, 5.5])
-        # redraw clears the old lines instead of stacking them
-        self.assertEqual(r["cleared"], 2)
-        self.assertEqual(r["second"]["polylines"], 4)
-        self.assertEqual(r["fits"], [True, True])
+    # The Naver per-line check moved to tests/test_v1231.py (one SVG overlay per map since v1.23.1).
 
     def test_leaflet_still_draws_every_line(self) -> None:
         lib = (
@@ -145,8 +113,8 @@ class RoadLevelsDrawTests(unittest.TestCase):
     def test_source_draws_each_line(self) -> None:
         fn = _script(HTML, "    function drawRoadLevels(")
         self.assertIn("layer.clearLayers();", fn)
-        self.assertIn("lv.lines.forEach(line => {", fn)
-        self.assertNotIn("polyline(lv.lines", fn)
+        # every line of every level still reaches the map (v1.23.1 groups them per level)
+        self.assertIn("const lines = (lv.lines || []).filter(line => line && line.length > 1);", fn)
         self.assertIn("fitTo(map, data.bounds);", fn)
 
 
