@@ -34,11 +34,13 @@ class InboxFooterTests(unittest.TestCase):
         self.assertIn('viewport-fit=cover', HTML)
 
     def test_button_behavior_kept(self) -> None:
-        self.assertIn('document.getElementById("inbox-delete-tab").addEventListener("click", () => {\n'
-                      '      document.getElementById("notice-confirm").classList.add("show");', HTML)
-        self.assertIn("이 탭의 알림을 모두 지울까요?", HTML)
-        self.assertIn('writeJson("POST", "/api/notifications/read", { tab: inboxTab })', HTML)
-        self.assertIn('writeJson("POST", "/api/notifications/delete", { tab: inboxTab })', HTML)
+        # v1.24.3: the same button still opens the confirm, after writing the all-tab count
+        self.assertIn('document.getElementById("inbox-delete-tab").addEventListener("click", () => {', HTML)
+        self.assertIn('document.getElementById("notice-confirm").classList.add("show");', HTML)
+        self.assertIn("모든 탭의 알림 ", HTML)
+        # v1.24.3: both buttons act on every tab (see tests/test_v1243.py)
+        self.assertIn('writeJson("POST", "/api/notifications/read", { all: true })', HTML)
+        self.assertIn('writeJson("POST", "/api/notifications/delete", { all: true })', HTML)
 
     def test_empty_state_kept(self) -> None:
         self.assertIn("list.innerHTML = \"<p class='muted'>알림이 없어요</p>\";", HTML)
@@ -49,13 +51,13 @@ class InboxFooterTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_versions(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.24.2"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.3"', HTML)
         self.assertIn('{ version: "1.24.2", features: [], fixes: [', HTML)
         self.assertIn('{ version: "1.24.1"', HTML)
-        self.assertIn("현재 버전은 v1.24.2입니다.", README)
-        self.assertIn("화면의 제품 버전은 `v1.24.2`", DESIGN)
-        self.assertTrue(CHANGELOG.split("\n## ")[1].startswith("v1.24.2"))
-        self.assertIn("팝업 맨 아래에 고정했어요", CHANGELOG.split("\n## ")[1])
+        self.assertIn("현재 버전은 v1.24.3입니다.", README)
+        self.assertIn("화면의 제품 버전은 `v1.24.3`", DESIGN)
+        self.assertTrue("\n## v1.24.2\n" in CHANGELOG)
+        self.assertIn("팝업 맨 아래에 고정했어요", CHANGELOG.split("\n## v1.24.2\n", 1)[1].split("\n## ")[0])
         self.assertIn("**알림 목록 팝업**(`#inbox-overlay`)", DESIGN)
 
 
