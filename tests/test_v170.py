@@ -342,8 +342,9 @@ class InboxTests(unittest.TestCase):
         self.assertLess(handler.index("badge.hidden = true"), handler.index("renderInbox"))
         self.assertNotIn("all: true", handler)
         read = HTML[HTML.index('getElementById("inbox-read-tab")'):HTML.index('getElementById("inbox-delete-tab")')]
-        self.assertIn("tab: inboxTab", read)
-        self.assertNotIn("all: true", read)
+        # v1.24.3: 모두 읽음 now marks every tab
+        self.assertIn("all: true", read)
+        self.assertNotIn("tab: inboxTab", read)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         conn = connect(Path(folder.name) / "s.db")

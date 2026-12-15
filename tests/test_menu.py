@@ -279,7 +279,7 @@ class LayoutOrderTests(unittest.TestCase):
     def test_list_above_map(self) -> None:
         """: period, summary, months table / list, map, trend."""
         html = (ROOT / "web" / "static" / "index.html").read_text(encoding="utf-8")
-        for menu, tail in (("trips", ('id="trips-eff"',)), ("charges", ('id="charges-mix-card"',))):
+        for menu, tail in (("trips", ('id="trips-pattern"',)), ("charges", ('id="charges-mix-card"',))):
             i = html.index(f'id="tab-{menu}"')
             order = [html.index(k, i) for k in (f'id="{menu}-period-btn"', f'id="{menu}-summary"', f'id="{menu}-months-card"',
                                                 f'id="{menu}-list-card"', f'id="{menu}-map"', *tail)]
@@ -424,15 +424,17 @@ class SelectionUiTests(unittest.TestCase):
 
 
 class TrendSectionsTests(unittest.TestCase):
-    def test_eff_card_stays_open_and_pattern_is_gone(self) -> None:
+    def test_pattern_card_replaces_eff_card(self) -> None:
+        # v1.23.0: the 전비 card is gone; 「주행 패턴」 sits in its place (v1.24.0: one card, no tabs)
         html = (ROOT / "web" / "static" / "index.html").read_text(encoding="utf-8")
-        eff = html[html.index('id="trips-eff"'):html.index("</section>", html.index('id="trips-eff"'))]
-        self.assertIn("<h2>전비</h2>", eff)
-        self.assertIn('id="eff-num"', eff)
-        self.assertIn('id="drv-trend"', eff)
-        self.assertNotIn('id="trips-trend"', html)
-        self.assertNotIn("<h2>운전 패턴</h2>", html)
-        self.assertIn('<section class="card" id="trips-eff">', html)
+        card = html[html.index('id="trips-pattern"'):html.index("</section>", html.index('id="trips-pattern"'))]
+        self.assertIn(">주행 패턴</h2>", card)
+        self.assertIn('id="pat-month"', card)
+        self.assertIn('id="pat-week"', card)
+        self.assertIn('id="pat-hour"', card)
+        for gone in ('id="trips-eff"', 'id="eff-num"', 'id="drv-trend"', 'id="trips-trend"', "<h2>운전 패턴</h2>", "<h2>전비</h2>"):
+            self.assertNotIn(gone, html)
+        self.assertIn('<section class="card" id="trips-pattern">', html)
 
 
 class PeriodSheetTests(unittest.TestCase):
