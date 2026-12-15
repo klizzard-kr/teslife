@@ -1042,6 +1042,17 @@
       border-top: 1px solid var(--line); background: var(--surface);
     }
     .inbox-tabs { display: flex; width: 100%; gap: 0; margin: 0 0 8px; padding: 0; border-bottom: 1px solid var(--line); }
+    /* v1.24.4: the tabs stay under the header while only the list scrolls. */
+    #inbox-overlay .inbox-tabs {
+      flex: 0 0 auto; width: auto; margin: 0; padding: 8px 16px 0; background: var(--surface);
+    }
+    #inbox-overlay .sheet-body { display: flex; flex-direction: column; padding-top: 0; }
+    #inbox-overlay #inbox-list { flex: 1 0 auto; }
+    /* v1.24.4: an empty tab shows its text in the middle of the list area. */
+    #inbox-overlay #inbox-list.inbox-empty { display: flex; align-items: center; justify-content: center; }
+    #inbox-overlay #inbox-list.inbox-empty > p { margin: 0; text-align: center; }
+    /* v1.24.4: only the tab bar's line sits above the first notification. */
+    #inbox-overlay #inbox-list > .notice:first-child { border-top: 0; }
     .inbox-tab {
       flex: 1 1 0; min-width: 0; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
       background: transparent; color: var(--text-secondary); padding: 10px 4px 8px; font: inherit; font-weight: 500;
@@ -1678,8 +1689,8 @@
         <h2 id="inbox-title">알림</h2>
         <button type="button" class="sheet-close" id="inbox-x" aria-label="닫기">×</button>
       </div>
+      <div id="inbox-tabs" class="inbox-tabs"></div>
       <div class="sheet-body">
-        <div id="inbox-tabs" class="inbox-tabs"></div>
         <div id="inbox-list" class="notice-list"></div>
       </div>
       <div class="inbox-actions">
@@ -2480,8 +2491,9 @@
         });
       });
     }
-    const APP_VERSION = "v1.24.3"; // display constant only
+    const APP_VERSION = "v1.24.4"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.24.4", features: [], fixes: ["알림 목록: 탭을 위에 고정했어요. 목록을 내려도 제목과 탭(주행·충전·보안·차량)이 늘 보이고, 알림 목록만 움직여요. 다른 탭을 누르면 목록이 맨 위에서 시작해요", "알림 목록: 알림이 없는 탭은 '알림이 없어요'를 목록 가운데에 보여 줘요. 첫 알림 위에 선이 두 줄로 보이던 것도 한 줄로 정리했어요"] },
       { version: "1.24.3", features: [], fixes: ["알림 목록: '모두 읽음'·'모두 삭제'가 지금 탭만이 아니라 모든 탭(주행·충전·보안·차량)의 알림에 적용돼요. 모두 삭제는 지우기 전에 모든 탭의 알림 몇 개를 지우는지 물어봐요"] },
       { version: "1.24.2", features: [], fixes: ["알림 목록: '모두 삭제'·'모두 읽음' 단추를 팝업 맨 아래에 고정했어요. 목록을 내려도 단추가 늘 보여요"] },
       { version: "1.24.1", features: ["주행 패턴: 위 기간 버튼과 따로, 지금까지의 모든 주행 기록을 보여 줘요. 기간을 바꿔도 카드에서 고른 달·요일·시간은 그대로 남아요"], fixes: [] },
@@ -8611,6 +8623,9 @@
           btn.addEventListener("click", () => {
             inboxTab = btn.getAttribute("data-inbox-tab");
             renderInbox(data);
+            // v1.24.4: a tab starts at the top of its list
+            const body = document.querySelector("#inbox-overlay .sheet-body");
+            if (body) body.scrollTop = 0;
           });
         });
       }
@@ -8618,9 +8633,11 @@
       const tab = INBOX_TABS.find(t => t.id === inboxTab) || INBOX_TABS[0];
       const shown = items.filter(item => tab.kinds.indexOf(item.kind) >= 0);
       if (!shown.length) {
+        list.classList.add("inbox-empty");
         list.innerHTML = "<p class='muted'>알림이 없어요</p>";
         return;
       }
+      list.classList.remove("inbox-empty");
       list.innerHTML = shown.map(n => {
         const id = escHtml(n.id);
         const detail = noticeHasDetail(n.kind);
