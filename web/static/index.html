@@ -1035,6 +1035,12 @@
     #notice-confirm .confirm-copy { margin: 8px 0 4px; font-size: 16px; line-height: 24px; }
     #inbox-overlay .sheet { height: 72vh; max-height: 72vh; display: flex; flex-direction: column; }
     #inbox-overlay .sheet-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+    /* v1.24.2: the two buttons stay at the bottom of the popup while the list scrolls. */
+    #inbox-overlay .sheet-body { padding-bottom: 8px; }
+    #inbox-overlay .inbox-actions {
+      flex: 0 0 auto; margin: 0; padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--line); background: var(--surface);
+    }
     .inbox-tabs { display: flex; width: 100%; gap: 0; margin: 0 0 8px; padding: 0; border-bottom: 1px solid var(--line); }
     .inbox-tab {
       flex: 1 1 0; min-width: 0; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
@@ -1675,10 +1681,10 @@
       <div class="sheet-body">
         <div id="inbox-tabs" class="inbox-tabs"></div>
         <div id="inbox-list" class="notice-list"></div>
-        <div class="inbox-actions">
-          <button type="button" id="inbox-delete-tab" class="inbox-delete-all">모두 삭제</button>
-          <button type="button" id="inbox-read-tab">모두 읽음</button>
-        </div>
+      </div>
+      <div class="inbox-actions">
+        <button type="button" id="inbox-delete-tab" class="inbox-delete-all">모두 삭제</button>
+        <button type="button" id="inbox-read-tab">모두 읽음</button>
       </div>
     </div>
   </div>
@@ -2474,8 +2480,9 @@
         });
       });
     }
-    const APP_VERSION = "v1.24.1"; // display constant only
+    const APP_VERSION = "v1.24.2"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.24.2", features: [], fixes: ["알림 목록: '모두 삭제'·'모두 읽음' 단추를 팝업 맨 아래에 고정했어요. 목록을 내려도 단추가 늘 보여요"] },
       { version: "1.24.1", features: ["주행 패턴: 위 기간 버튼과 따로, 지금까지의 모든 주행 기록을 보여 줘요. 기간을 바꿔도 카드에서 고른 달·요일·시간은 그대로 남아요"], fixes: [] },
       { version: "1.24.0", features: ["주행 패턴: [추이]·[패턴] 단추를 없애고 월별·요일별·시간대별 막대를 한 카드에 차례로 보여 줘요. 어느 막대를 눌러도 나머지 두 그래프가 그 조건으로 다시 그려지고, 위 줄에 '11월 · 토요일만 · 15 km · 2회'처럼 보여요", "시간대별 막대 위에도 거리(km)를 세로 글씨로 적어요"], fixes: ["주행 패턴: 0.05 km보다 짧은 거리는 0 대신 <0.1로 보여요"] },
       { version: "1.23.2", features: [], fixes: ["주행 지도: '전체'·'올해' 지도를 움직이면 지나간 길이 한 벌 더 겹쳐 보이던 문제를 고쳤어요"] },
