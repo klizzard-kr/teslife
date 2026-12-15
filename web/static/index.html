@@ -840,7 +840,9 @@
     .range-inputs { display: grid; grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr); gap: 6px; align-items: center; }
     .range-inputs > span { text-align: center; }
     .range-inputs input { text-align: center; padding: 0 4px; font-size: 0.95rem; -webkit-appearance: none; appearance: none; }
-    .range-inputs input::-webkit-date-and-time-value { text-align: center; }
+    .range-inputs input::-webkit-date-and-time-value { text-align: center; min-height: 100%; }
+    .range-inputs input::-webkit-datetime-edit,
+    .range-inputs input::-webkit-datetime-edit-fields-wrapper { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
     .range-inputs input:disabled { opacity: 0.45; }
     @media (max-width: 340px) { .range-inputs input { font-size: 0.85rem; padding: 0 2px; } }
     .loc-pin { background: #e8504a; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
@@ -2455,8 +2457,9 @@
         });
       });
     }
-    const APP_VERSION = "v1.22.0"; // display constant only
+    const APP_VERSION = "v1.22.1"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.22.1", features: [], fixes: ["주행 지도: 기간을 '전체'나 '올해'로 고르면 지나간 길이 지도에 다시 보여요. 색 안내는 그대로예요", "기간 선택: 시작일·종료일 칸의 날짜 글자를 칸의 세로 가운데에 맞춰요"] },
       { version: "1.22.0", features: ["타이어: 정비에서 보유 세트를 보고, 구매일·장착 주행거리·사용 기간을 확인해요. 세트를 추가·수정하고, 여름용과 겨울용을 바꾸면 달린 거리가 각 세트에 쌓여요", "정비: 워셔액과 브레이크 패드 이름에서 '점검'을 뺐어요. 휠 얼라인먼트는 '필요 시 점검'이에요"], fixes: ["현재 위치: 집이 있으면 위치 단추는 지도 중심만 차 위치로 옮겨요. 집 핀은 그대로예요. 안내 문구는 '차 위치로 이동해요'", "정비: 에어컨 제습제는 목록과 알림에서 빼요. 이미 있는 기록과 차계부는 남겨요"] },
       { version: "1.21.12", features: ["주행 지도: 색 안내 바탕을 조금 더 진하게 해서 글자가 잘 보이게 했어요"], fixes: ["주행 지도: 구간·이벤트·충전 정보창의 꼬리와 본문을 한 모양으로 그려, 반투명 바탕이 겹쳐 보이지 않게 했어요"] },
       { version: "1.21.11", features: ["주행 지도: 속도 구간을 20 미만, 20–50, 50–80, 80–100, 100 이상으로 나눠요. 20·50·80은 다음 구간, 100은 100 이상이에요"], fixes: ["주행 지도: 색 안내를 조금 더 작고 옅게 했어요. 구간 정보창은 조금 작게 하되, 바탕은 카드보다 조금만 밝고 색 안내보다 진해요"] },
@@ -5688,7 +5691,12 @@
       (data.levels || []).forEach((lv, i) => {
         if (!lv.lines || !lv.lines.length) return;
         const st = ROAD_LEVELS[i] || ROAD_LEVELS[ROAD_LEVELS.length - 1];
-        mapLib().polyline(lv.lines, { color: st.color, weight: st.weight, opacity: 0.9, interactive: false }).addTo(layer);
+        // lv.lines holds many lines. The Naver map wrapper turns only one line's points into a path,
+        // so each line is drawn on its own (Leaflet draws both forms the same way).
+        lv.lines.forEach(line => {
+          if (!line || line.length < 2) return;
+          mapLib().polyline(line, { color: st.color, weight: st.weight, opacity: 0.9, interactive: false }).addTo(layer);
+        });
       });
       fitTo(map, data.bounds);
     }
