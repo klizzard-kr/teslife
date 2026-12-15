@@ -389,8 +389,13 @@ def list_notifications(conn: sqlite3.Connection, vehicle_id: str, limit: int = 5
             "SELECT COUNT(*) FROM notifications WHERE vehicle_id = ? AND read_ts IS NULL AND " + visible,
             (vehicle_id,),
         ).fetchone()[0]
+        # v1.24.3: every visible row across all tabs, so the 모두 삭제 confirm can show the real count
+        total = conn.execute(
+            "SELECT COUNT(*) FROM notifications WHERE vehicle_id = ? AND " + visible,
+            (vehicle_id,),
+        ).fetchone()[0]
     except sqlite3.OperationalError:
-        return {"vehicle_id": vehicle_id, "notifications": [], "unread": 0}
+        return {"vehicle_id": vehicle_id, "notifications": [], "unread": 0, "total": 0}
     items = [
         {
             "id": r[0],
@@ -428,7 +433,7 @@ def list_notifications(conn: sqlite3.Connection, vehicle_id: str, limit: int = 5
                 item["display_body"] = trip_end_summary(str(item.get("body") or ""), rows)
         item["display_details"] = rows
     items.sort(key=lambda item: (item.get("event_ts") or item.get("ts") or "", item.get("id") or ""), reverse=True)
-    return {"vehicle_id": vehicle_id, "notifications": items, "unread": int(unread)}
+    return {"vehicle_id": vehicle_id, "notifications": items, "unread": int(unread), "total": int(total)}
 
 
 TAB_KINDS = {
@@ -528,6 +533,7 @@ def delete_notices(
     vehicle_id: str,
     notice_id: str | None = None,
     tab: str | None = None,
+    all_rows: bool = False,
 ) -> dict[str, Any]:
     """Remove inbox rows only. Other tables stay. Merged children go with the parent.
 
@@ -553,6 +559,12 @@ def delete_notices(
                 "DELETE FROM notifications WHERE vehicle_id = ? AND (id = ? OR merged_into = ?)",
                 (vehicle_id, notice_id, notice_id),
             )
+        elif all_rows:
+            # v1.24.3: 모두 삭제 clears every tab at once.
+            ids = [row[0] for row in conn.execute(
+                "SELECT id FROM notifications WHERE vehicle_id = ?", (vehicle_id,)).fetchall()]
+            _remember_dismissed(conn, vehicle_id, ids)
+            conn.execute("DELETE FROM notifications WHERE vehicle_id = ?", (vehicle_id,))
         elif tab:
             kinds = _tab_kinds(tab)
             marks = ",".join("?" * len(kinds))

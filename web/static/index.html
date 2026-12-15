@@ -1710,7 +1710,7 @@
     <div class="sheet" role="dialog" aria-labelledby="notice-confirm-copy">
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-body">
-        <p class="confirm-copy" id="notice-confirm-copy">이 탭의 알림을 모두 지울까요?</p>
+        <p class="confirm-copy" id="notice-confirm-copy">모든 탭의 알림 0개를 지울까요?</p>
         <div class="inbox-actions">
           <button type="button" id="notice-confirm-no">취소</button>
           <button type="button" id="notice-confirm-yes" class="inbox-delete-all">삭제</button>
@@ -2165,7 +2165,7 @@
     </div>
   </div>
 
-  <script src="/static/i18n.js?v=13"></script>
+  <script src="/static/i18n.js?v=14"></script>
   <script src="/static/naver-map.js?v=6"></script>
   <script>
     function mapLib() {
@@ -2480,8 +2480,9 @@
         });
       });
     }
-    const APP_VERSION = "v1.24.2"; // display constant only
+    const APP_VERSION = "v1.24.3"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.24.3", features: [], fixes: ["알림 목록: '모두 읽음'·'모두 삭제'가 지금 탭만이 아니라 모든 탭(주행·충전·보안·차량)의 알림에 적용돼요. 모두 삭제는 지우기 전에 모든 탭의 알림 몇 개를 지우는지 물어봐요"] },
       { version: "1.24.2", features: [], fixes: ["알림 목록: '모두 삭제'·'모두 읽음' 단추를 팝업 맨 아래에 고정했어요. 목록을 내려도 단추가 늘 보여요"] },
       { version: "1.24.1", features: ["주행 패턴: 위 기간 버튼과 따로, 지금까지의 모든 주행 기록을 보여 줘요. 기간을 바꿔도 카드에서 고른 달·요일·시간은 그대로 남아요"], fixes: [] },
       { version: "1.24.0", features: ["주행 패턴: [추이]·[패턴] 단추를 없애고 월별·요일별·시간대별 막대를 한 카드에 차례로 보여 줘요. 어느 막대를 눌러도 나머지 두 그래프가 그 조건으로 다시 그려지고, 위 줄에 '11월 · 토요일만 · 15 km · 2회'처럼 보여요", "시간대별 막대 위에도 거리(km)를 세로 글씨로 적어요"], fixes: ["주행 패턴: 0.05 km보다 짧은 거리는 0 대신 <0.1로 보여요"] },
@@ -8822,12 +8823,20 @@
     });
     document.getElementById("inbox-read-tab").addEventListener("click", async () => {
       try {
-        const data = await writeJson("POST", "/api/notifications/read", { tab: inboxTab });
+        // v1.24.3: 모두 읽음 marks every tab, not only the open one.
+        const data = await writeJson("POST", "/api/notifications/read", { all: true });
         inboxView = data;
         renderInbox(data);
       } catch (e) {}
     });
+    function inboxAllCount() {
+      // v1.24.3: total counts every tab, including rows beyond the list limit
+      if (inboxView && typeof inboxView.total === "number") return inboxView.total;
+      return ((inboxView && inboxView.notifications) || []).length;
+    }
     document.getElementById("inbox-delete-tab").addEventListener("click", () => {
+      document.getElementById("notice-confirm-copy").textContent =
+        "모든 탭의 알림 " + inboxAllCount() + "개를 지울까요?";
       document.getElementById("notice-confirm").classList.add("show");
     });
     document.getElementById("notice-confirm-no").addEventListener("click", () => {
@@ -8836,7 +8845,8 @@
     document.getElementById("notice-confirm-yes").addEventListener("click", async () => {
       document.getElementById("notice-confirm").classList.remove("show");
       try {
-        const data = await writeJson("POST", "/api/notifications/delete", { tab: inboxTab });
+        // v1.24.3: 모두 삭제 removes every tab, not only the open one.
+        const data = await writeJson("POST", "/api/notifications/delete", { all: true });
         inboxView = data;
         renderInbox(data);
       } catch (e) {}
