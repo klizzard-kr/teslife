@@ -2790,6 +2790,7 @@ def dispatch_write(
             conn, vehicle_id,
             str(notice_id) if notice_id else None,
             str(tab) if tab and not notice_id else None,
+            all_rows=bool(body.get("all")) and not notice_id,
         ), 200
     if path == "/api/notification-prefs" and method == "PUT":
         from web.notify import set_pref
