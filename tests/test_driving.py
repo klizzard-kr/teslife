@@ -153,7 +153,7 @@ class DrivingCardTests(unittest.TestCase):
         # : 운전 습관 lives in the 주행 tab, in a collapsible area under the list
         i = HTML.index('id="tab-trips"')
         self.assertLess(HTML.index('id="trips-summary"', i), HTML.index('id="trips-list-card"', i))
-        self.assertLess(HTML.index('id="trips-list-card"', i), HTML.index('id="trips-eff"', i))
+        self.assertLess(HTML.index('id="trips-list-card"', i), HTML.index('id="trips-pattern"', i))
         self.assertNotIn('id="trips-trend"', HTML)
 
     def test_same_controls_as_trips_tab(self) -> None:
@@ -193,7 +193,7 @@ class DrivingCardTests(unittest.TestCase):
 
     def test_same_classes_as_summary(self) -> None:
         # values use the shared metric markup (no own font rules)
-        self.assertIn("eff-num", _fn("renderTrend"))
+        self.assertIn("paintPattern", _fn("renderPattern"))
         self.assertNotIn("#drv-grid .value", HTML)
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")

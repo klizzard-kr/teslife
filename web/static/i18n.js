@@ -691,6 +691,7 @@
 
   function applyPatterns(s) {
     var out = s;
+    out = out.replace(/^모든 탭의 알림 (\d+)개를 지울까요\?$/, "Delete $1 notices from all tabs?");
     out = out.replace(/집에서 (\d+(?:\.\d+)?)km/g, "$1 km from home");
     out = out.replace(/^(.+) \(집\)$/g, "$1 (Home)");
     out = out.replace(/오후 (\d{1,2}:\d{2})/g, "$1 PM");

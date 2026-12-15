@@ -108,9 +108,9 @@ class DeleteTests(unittest.TestCase):
 
 class PageTests(unittest.TestCase):
     def test_trash_buttons_and_tab_actions(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.22.1"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.3"', HTML)
         self.assertIn("알림 삭제: 보안과 차량 알림은 줄의 휴지통으로 지울 수 있어요", HTML)
-        self.assertIn("이 탭의 알림을 모두 지울까요?", HTML)
+        self.assertIn("모든 탭의 알림 ", HTML)  # v1.24.3: all tabs
         self.assertIn('id="notice-delete"', HTML)
         self.assertIn('id="inbox-delete-tab"', HTML)
         self.assertIn('id="inbox-read-tab"', HTML)
