@@ -96,12 +96,12 @@ class InboxFirstDividerTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_versions(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.24.4"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.5"', HTML)
         self.assertIn('{ version: "1.24.4", features: [], fixes: [', HTML)
         self.assertIn('{ version: "1.24.3", features: [], fixes: [', HTML)
-        self.assertIn("현재 버전은 v1.24.4입니다.", README)
-        self.assertIn("화면의 제품 버전은 \x60v1.24.4\x60", DESIGN)
-        self.assertTrue(CHANGELOG.split("\n## ")[1].startswith("v1.24.4"))
+        self.assertIn("현재 버전은 v1.24.5입니다.", README)
+        self.assertIn("화면의 제품 버전은 \x60v1.24.5\x60", DESIGN)
+        self.assertIn("\n## v1.24.4\n", CHANGELOG)
         self.assertIn("\n## v1.24.3\n", CHANGELOG)
 
 

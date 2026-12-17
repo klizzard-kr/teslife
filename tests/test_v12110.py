@@ -39,9 +39,9 @@ def _node(script: str) -> str:
 
 class VersionTests(unittest.TestCase):
     def test_version_and_docs(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.24.4"', HTML)
-        self.assertIn("현재 버전은 v1.24.4입니다.", README)
-        self.assertIn("화면의 제품 버전은 `v1.24.4`", DESIGN)
+        self.assertIn('const APP_VERSION = "v1.24.5"', HTML)
+        self.assertIn("현재 버전은 v1.24.5입니다.", README)
+        self.assertIn("화면의 제품 버전은 `v1.24.5`", DESIGN)
         self.assertIn("## v1.21.10", CHANGELOG)
         self.assertIn("집 핀을 눌러 지우기를 고르던 기능을 빼었습니다", CHANGELOG)
         self.assertIn("DELETE /api/home", CHANGELOG)

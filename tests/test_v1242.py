@@ -51,11 +51,11 @@ class InboxFooterTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_versions(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.24.4"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.5"', HTML)
         self.assertIn('{ version: "1.24.2", features: [], fixes: [', HTML)
         self.assertIn('{ version: "1.24.1"', HTML)
-        self.assertIn("현재 버전은 v1.24.4입니다.", README)
-        self.assertIn("화면의 제품 버전은 `v1.24.4`", DESIGN)
+        self.assertIn("현재 버전은 v1.24.5입니다.", README)
+        self.assertIn("화면의 제품 버전은 `v1.24.5`", DESIGN)
         self.assertTrue("\n## v1.24.2\n" in CHANGELOG)
         self.assertIn("팝업 맨 아래에 고정했어요", CHANGELOG.split("\n## v1.24.2\n", 1)[1].split("\n## ")[0])
         self.assertIn("**알림 목록 팝업**(`#inbox-overlay`)", DESIGN)

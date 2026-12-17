@@ -1048,6 +1048,8 @@
     }
     #inbox-overlay .sheet-body { display: flex; flex-direction: column; padding-top: 0; }
     #inbox-overlay #inbox-list { flex: 1 0 auto; }
+    /* v1.24.5: a few notifications keep their own height and stack from the top. */
+    #inbox-overlay #inbox-list:not(.inbox-empty) { align-content: start; }
     /* v1.24.4: an empty tab shows its text in the middle of the list area. */
     #inbox-overlay #inbox-list.inbox-empty { display: flex; align-items: center; justify-content: center; }
     #inbox-overlay #inbox-list.inbox-empty > p { margin: 0; text-align: center; }
@@ -2491,8 +2493,9 @@
         });
       });
     }
-    const APP_VERSION = "v1.24.4"; // display constant only
+    const APP_VERSION = "v1.24.5"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.24.5", features: [], fixes: ["알림 목록: 알림이 몇 개 없을 때 알림 칸이 세로로 크게 늘어나던 것을 고쳤어요. 칸은 내용 높이만큼만 차지하고 위에서부터 쌓여요"] },
       { version: "1.24.4", features: [], fixes: ["알림 목록: 탭을 위에 고정했어요. 목록을 내려도 제목과 탭(주행·충전·보안·차량)이 늘 보이고, 알림 목록만 움직여요. 다른 탭을 누르면 목록이 맨 위에서 시작해요", "알림 목록: 알림이 없는 탭은 '알림이 없어요'를 목록 가운데에 보여 줘요. 첫 알림 위에 선이 두 줄로 보이던 것도 한 줄로 정리했어요"] },
       { version: "1.24.3", features: [], fixes: ["알림 목록: '모두 읽음'·'모두 삭제'가 지금 탭만이 아니라 모든 탭(주행·충전·보안·차량)의 알림에 적용돼요. 모두 삭제는 지우기 전에 모든 탭의 알림 몇 개를 지우는지 물어봐요"] },
       { version: "1.24.2", features: [], fixes: ["알림 목록: '모두 삭제'·'모두 읽음' 단추를 팝업 맨 아래에 고정했어요. 목록을 내려도 단추가 늘 보여요"] },
