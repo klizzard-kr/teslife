@@ -40,7 +40,7 @@ PUSH_TTL = "86400"
 PREF_GROUPS = (
     ("주행", "Trips", ("trip_start", "trip_end")),
     ("충전", "Charging", ("charge_start", "charge_done", "parking", "charge_full")),
-    ("보안", "Security", ("sentry", "sentry_home_charge")),
+    ("보안", "Security", ("sentry",)),
     ("차량", "Vehicle", ("vehicle", "tire", "maintenance", "software")),
 )
 # The old single driving switch. Its stored value is copied onto the two new ones.
@@ -278,11 +278,23 @@ def list_prefs(conn: sqlite3.Connection, vehicle_id: str) -> dict[str, Any]:
             "example_en": ex_en,
             "enabled": _kind_on(conn, vehicle_id, kind),
         })
-    return {"vehicle_id": vehicle_id, "master": master_enabled(conn, vehicle_id), "kinds": kinds}
+    return {"vehicle_id": vehicle_id, "master": master_enabled(conn, vehicle_id), "kinds": kinds,
+            "automation": automation_prefs(conn, vehicle_id)}
+
+
+AUTOMATION_KINDS = ("sentry_home_charge", "sentry_charge_home_only", "sentry_charge_off_at_complete")
+
+
+def automation_prefs(conn: sqlite3.Connection, vehicle_id: str) -> dict[str, bool]:
+    """Automation switches. A missing row means on."""
+    out = {kind: _kind_on(conn, vehicle_id, kind) for kind in AUTOMATION_KINDS}
+    # 충전 완료 시 끄기 is off unless saved on.
+    out["sentry_charge_off_at_complete"] = _pref_row(conn, vehicle_id, "sentry_charge_off_at_complete") == 1
+    return out
 
 
 def set_pref(conn: sqlite3.Connection, vehicle_id: str, kind: str, on: bool) -> dict[str, Any]:
-    if kind != MASTER_KIND and kind not in PREF_TITLE:
+    if kind != MASTER_KIND and kind not in PREF_TITLE and kind not in AUTOMATION_KINDS:
         raise ValueError("unknown notification kind")
     ensure_schema(conn)
     _persist_driving_split(conn, vehicle_id)
@@ -292,7 +304,9 @@ def set_pref(conn: sqlite3.Connection, vehicle_id: str, kind: str, on: bool) -> 
             "ON CONFLICT(vehicle_id, kind) DO UPDATE SET enabled = excluded.enabled",
             (vehicle_id, kind, 1 if on else 0),
         )
-    return list_prefs(conn, vehicle_id)
+    out = list_prefs(conn, vehicle_id)
+    out["automation"] = automation_prefs(conn, vehicle_id)
+    return out
 
 
 def _as_number(raw: Any) -> float | None:

@@ -270,9 +270,10 @@ class PrefTests(Base):
     def test_switch_listed_under_security_default_on(self):
         from web.notify import list_prefs, pref_for_alert
 
-        kinds = {k["id"]: k for k in list_prefs(self.conn, VID)["kinds"]}
-        self.assertTrue(kinds["sentry_home_charge"]["enabled"])
-        self.assertEqual(kinds["sentry_home_charge"]["group"], "보안")
+        prefs = list_prefs(self.conn, VID)
+        kinds = {k["id"]: k for k in prefs["kinds"]}
+        self.assertNotIn("sentry_home_charge", kinds)  # v1.24.8: moved to the automation tab
+        self.assertTrue(prefs["automation"]["sentry_home_charge"])
         self.assertEqual(pref_for_alert("sentry_auto"), "sentry_home_charge")
 
 

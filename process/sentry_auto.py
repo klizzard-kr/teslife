@@ -36,6 +36,10 @@ LOCATED_FRESH = timedelta(minutes=30)
 DEFAULT_RADIUS_M = 150.0
 
 MSG_ON = "집에서 충전을 시작해 감시 모드를 켰어요"
+MSG_ON_AWAY = "충전을 시작해 감시 모드를 켰어요"
+HOME_ONLY_KIND = "sentry_charge_home_only"
+OFF_AT_COMPLETE_KIND = "sentry_charge_off_at_complete"
+MSG_OFF_COMPLETE = "충전이 끝나 감시 모드를 껐어요"
 MSG_OFF = "케이블을 빼서 감시 모드를 다시 껐어요"
 MSG_ON_FAIL = "집 충전 중 감시 모드를 켜지 못했어요"
 MSG_OFF_FAIL = "감시 모드를 다시 끄지 못했어요. 차 앱에서 꺼 주세요"
@@ -75,6 +79,26 @@ def feature_on(conn: sqlite3.Connection, vid: str) -> bool:
         return _kind_on(conn, vid, PREF_KIND)
     except Exception:
         return True
+
+
+def home_only(conn: sqlite3.Connection, vid: str) -> bool:
+    """The child switch 집에서만 켜기. No saved row means on."""
+    try:
+        from web.notify import _kind_on
+
+        return _kind_on(conn, vid, HOME_ONLY_KIND)
+    except Exception:
+        return True
+
+
+def off_at_complete(conn: sqlite3.Connection, vid: str) -> bool:
+    """The child switch 충전 완료 시 끄기. No saved row means off."""
+    try:
+        from web.notify import _pref_row
+
+        return _pref_row(conn, vid, OFF_AT_COMPLETE_KIND) == 1
+    except Exception:
+        return False
 
 
 def plug_session(ev: Events) -> tuple[str, datetime] | None:
@@ -187,6 +211,9 @@ def check_sentry_home_charge(
             _save(conn, vid, st, now)
         return
 
+    on_message = MSG_ON
+    off_message = MSG_OFF
+
     def send(target: bool, session: str) -> None:
         attempt = int(pending["attempt"]) + 1 if pending and pending.get("action") == ("on" if target else "off") else 1
         ok, status = commander.set_sentry(vid, target)
@@ -196,10 +223,10 @@ def check_sentry_home_charge(
             st["pending"] = None
             if target:
                 st.update(flag=True, seen_on=False, on_session=session)
-                _notify(conn, vid, f"on:{session}", MSG_ON, {"sentry": "on", "session": session}, now, sender)
+                _notify(conn, vid, f"on:{session}", on_message, {"sentry": "on", "session": session}, now, sender)
             else:
                 st.update(flag=False, seen_on=False, off_session=session)
-                _notify(conn, vid, f"off:{session}", MSG_OFF, {"sentry": "off", "session": session}, now, sender)
+                _notify(conn, vid, f"off:{session}", off_message, {"sentry": "off", "session": session}, now, sender)
         elif attempt < 2:
             st["pending"] = {"action": "on" if target else "off", "session": session,
                              "attempt": attempt, "at": format_ts(now)}
@@ -212,14 +239,17 @@ def check_sentry_home_charge(
                 st.update(flag=False, seen_on=False, off_session=session)
                 _notify(conn, vid, f"off_fail:{session}", MSG_OFF_FAIL, {"status": status}, now, sender)
 
-    # 3. OFF at unplug, only when Teslife turned it on.
-    if st.get("flag") and detailed == "Disconnected":
+    # 3. OFF at unplug, only when Teslife turned it on. With 충전 완료 시 끄기, also at Complete.
+    complete_off = detailed == "Complete" and off_at_complete(conn, vid)
+    if complete_off:
+        off_message = MSG_OFF_COMPLETE
+    if st.get("flag") and (detailed == "Disconnected" or complete_off):
         session = st.get("on_session") or "?"
         if sentry:
             send(False, session)
         elif sentry is False:
             st.update(flag=False, seen_on=False, pending=None)
-    elif pending and pending.get("action") == "off":
+    elif pending and pending.get("action") == "off" and not (st.get("flag") and complete_off):
         st["pending"] = None  # plugged back in before the retry: nothing to undo now
 
     # 4. ON while charging at home.
@@ -235,6 +265,9 @@ def check_sentry_home_charge(
         elif sentry is False and since is not None and now - since <= ON_FRESH:
             home, _method = at_home(conn, vid, ev, now)
             if home is True:
+                send(True, plug[0])
+            elif not home_only(conn, vid) and (home is False or _method != "no_home"):
+                on_message = MSG_ON_AWAY
                 send(True, plug[0])
             elif home is False:
                 st["on_session"] = plug[0]  # away: the car's own setting handles it

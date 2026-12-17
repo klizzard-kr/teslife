@@ -33,11 +33,11 @@ def _fn(name: str) -> str:
 
 class VersionTests(unittest.TestCase):
     def test_version_strings(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.24.7"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.8"', HTML)
         self.assertIn('{ version: "1.24.1"', HTML)
         self.assertIn('{ version: "1.24.0"', HTML)
-        self.assertIn("현재 버전은 v1.24.7입니다.", README)
-        self.assertIn("화면의 제품 버전은 `v1.24.7`", DESIGN)
+        self.assertIn("현재 버전은 v1.24.8입니다.", README)
+        self.assertIn("화면의 제품 버전은 `v1.24.8`", DESIGN)
         self.assertTrue("\n## v1.24.1\n" in CHANGELOG)
 
 

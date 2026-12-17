@@ -291,7 +291,7 @@ class NotifyMasterTests(unittest.TestCase):
     def test_seven_kinds_and_master_switch(self) -> None:
         self.assertEqual(list(PREF_ORDER), [
             "trip_start", "trip_end", "charge_start", "charge_done", "parking", "charge_full",
-            "sentry", "sentry_home_charge", "vehicle", "tire", "maintenance", "software",
+            "sentry", "vehicle", "tire", "maintenance", "software",
         ])
         conn = _db(self)
         prefs = list_prefs(conn, VID)
@@ -484,7 +484,7 @@ class ScreenTests(unittest.TestCase):
         self.assertNotIn('" (추정)"', HTML)
         self.assertNotIn("예상보다", HTML)
         self.assertIn("할인·포인트 (원)", HTML)
-        self.assertIn('const APP_VERSION = "v1.24.7"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.8"', HTML)
 
 
 if __name__ == "__main__":

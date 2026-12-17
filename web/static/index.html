@@ -1095,6 +1095,15 @@
     #push-prefs .pref-text { flex: 1 1 auto; min-width: 0; color: var(--text); font-size: 15px; line-height: 20px; }
     #tl-pop { max-height: 46vh; overflow: auto; }
     .dim { color: var(--text-secondary); }
+    /* v1.24.8: settings sheet tabs (자동화 · 알림 · 환경), same style as the inbox tabs. */
+    #settings-overlay .inbox-tabs { flex: 0 0 auto; width: auto; margin: 0; padding: 0 16px; background: var(--surface); }
+    #settings-auto .auto-row .pref-row { border: 0; }
+    #settings-auto .auto-child { margin-left: 20px; padding-left: 12px; border-left: 2px solid var(--line); }
+    #settings-auto .auto-child.is-off { opacity: 0.45; }
+    #settings-auto .auto-child.is-off .pref-row { pointer-events: none; }
+    #settings-auto .auto-child.is-off .ios-switch input:checked + .knob { background: #c7c7cc; }
+    #settings-notify .notify-head { margin-top: 0; padding-top: 6px; border-top: 0; }
+    #settings-screen .settings-heading { margin-top: 4px; padding-top: 0; border-top: 0; }
     .settings-block { margin: 0 0 18px; }
     .settings-block h3 { margin: 0 0 6px; }
     .kv-row select {
@@ -1739,8 +1748,27 @@
         <h2 id="settings-title">설정</h2>
         <button type="button" class="sheet-close" id="settings-x" aria-label="닫기">×</button>
       </div>
+      <div id="settings-tabs" class="inbox-tabs" role="tablist" aria-label="설정">
+        <button type="button" class="inbox-tab on" role="tab" data-settings-tab="auto" aria-selected="true">자동화</button>
+        <button type="button" class="inbox-tab" role="tab" data-settings-tab="notify" aria-selected="false">알림</button>
+        <button type="button" class="inbox-tab" role="tab" data-settings-tab="env" aria-selected="false">환경</button>
+      </div>
       <div class="sheet-body">
-        <section class="settings-block" id="settings-screen">
+        <section class="settings-block settings-pane" id="settings-auto" data-pane="auto">
+          <div class="auto-row">
+            <label class="pref-row"><span class="pref-label"><span class="pref-text">충전 중 감시 모드</span><span class="pref-example">충전을 시작하면 감시 모드를 켜고, 케이블을 빼면 다시 꺼요</span></span>
+              <span class="ios-switch"><input type="checkbox" role="switch" id="auto-sentry-charge" data-auto="sentry_home_charge" checked><span class="knob"></span></span></label>
+          </div>
+          <div class="auto-row auto-child" id="auto-home-only-row">
+            <label class="pref-row"><span class="pref-label"><span class="pref-text">집에서만 켜기</span><span class="pref-example">집에서 충전할 때만 감시 모드를 켜요</span></span>
+              <span class="ios-switch"><input type="checkbox" role="switch" id="auto-home-only" data-auto="sentry_charge_home_only" checked><span class="knob"></span></span></label>
+          </div>
+          <div class="auto-row auto-child" id="auto-off-complete-row">
+            <label class="pref-row"><span class="pref-label"><span class="pref-text">충전 완료 시 끄기</span><span class="pref-example">충전이 끝나면 케이블을 빼기 전에도 감시 모드를 꺼요</span></span>
+              <span class="ios-switch"><input type="checkbox" role="switch" id="auto-off-complete" data-auto="sentry_charge_off_at_complete"><span class="knob"></span></span></label>
+          </div>
+        </section>
+        <section class="settings-block" id="settings-screen" data-pane="env" hidden>
           <h3 class="settings-heading">화면</h3>
           <label>언어
             <select id="lang-select" aria-label="언어">
@@ -1756,7 +1784,7 @@
             </select>
           </label>
         </section>
-        <section class="settings-block" id="settings-notify">
+        <section class="settings-block" id="settings-notify" data-pane="notify" hidden>
           <div class="notify-head">
             <h3 class="settings-heading">알림</h3>
             <label class="notify-master">
@@ -2178,7 +2206,7 @@
     </div>
   </div>
 
-  <script src="/static/i18n.js?v=14"></script>
+  <script src="/static/i18n.js?v=15"></script>
   <script src="/static/naver-map.js?v=6"></script>
   <script>
     function mapLib() {
@@ -2493,8 +2521,9 @@
         });
       });
     }
-    const APP_VERSION = "v1.24.7"; // display constant only
+    const APP_VERSION = "v1.24.8"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.24.8", features: ["설정: 자동화·알림·환경 세 탭으로 나눴어요. 자동화 탭에서 충전 중 감시 모드를 켜고 끌 수 있고, 아래에서 집에서만 켤지도 고를 수 있어요. 집에서만 켜기를 끄면 집 밖에서 충전할 때도 감시 모드를 켜요"], fixes: [] },
       { version: "1.24.7", features: ["집에서 충전을 시작하면 감시 모드를 켜고, 케이블을 빼면 다시 꺼요. 집 밖에서는 차 설정이 알아서 켜니 그대로 둬요. 직접 끈 감시 모드는 다시 켜지 않고, Teslife가 켜지 않은 감시 모드는 끄지 않아요. 켜고 끌 때 앱 알림이 와요. 설정 > 알림 > 보안에서 끌 수 있어요"], fixes: [] },
       { version: "1.24.6", features: [], fixes: ["홈: 차량 상태 카드의 충전 상태가 '충전 중'일 때 아래에 보이던 상세 줄(전력·전류·완충까지·한도)을 빼고 '충전 중'만 보여 줘요"] },
       { version: "1.24.5", features: [], fixes: ["알림 목록: 알림이 몇 개 없을 때 알림 칸이 세로로 크게 늘어나던 것을 고쳤어요. 칸은 내용 높이만큼만 차지하고 위에서부터 쌓여요"] },
@@ -8748,6 +8777,7 @@
       if (!root) return;
       let data = { kinds: [], master: false };
       try { data = await fetchJson("/api/notification-prefs"); } catch (e) {}
+      paintAutomation(data && data.automation);
       if (master) master.checked = !!data.master;
       const en = uiLang() === "en";
       let group = "";
@@ -8873,8 +8903,56 @@
         renderInbox(data);
       } catch (e) {}
     });
+    let settingsTab = "auto";
+    function showSettingsTab(name) {
+      settingsTab = name;
+      document.querySelectorAll("#settings-tabs [data-settings-tab]").forEach(btn => {
+        const on = btn.getAttribute("data-settings-tab") === name;
+        btn.classList.toggle("on", on);
+        btn.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      document.querySelectorAll("#settings-overlay [data-pane]").forEach(pane => {
+        pane.hidden = pane.getAttribute("data-pane") !== name;
+      });
+      const body = document.querySelector("#settings-overlay .sheet-body");
+      if (body) body.scrollTop = 0;
+    }
+    document.querySelectorAll("#settings-tabs [data-settings-tab]").forEach(btn => {
+      btn.addEventListener("click", () => showSettingsTab(btn.getAttribute("data-settings-tab")));
+    });
+    function paintAutomation(auto) {
+      const main = document.getElementById("auto-sentry-charge");
+      const child = document.getElementById("auto-home-only");
+      const row = document.getElementById("auto-home-only-row");
+      const done = document.getElementById("auto-off-complete");
+      const doneRow = document.getElementById("auto-off-complete-row");
+      if (!main || !child) return;
+      if (done) {
+        done.checked = auto ? auto.sentry_charge_off_at_complete === true : false;
+      }
+      const on = auto ? auto.sentry_home_charge !== false : true;
+      main.checked = on;
+      child.checked = auto ? auto.sentry_charge_home_only !== false : true;
+      child.disabled = !on;
+      if (row) row.classList.toggle("is-off", !on);
+      if (done) done.disabled = !on;
+      if (doneRow) doneRow.classList.toggle("is-off", !on);
+    }
+    document.querySelectorAll("#settings-auto [data-auto]").forEach(box => {
+      box.addEventListener("change", async () => {
+        try {
+          const data = await writeJson("PUT", "/api/notification-prefs", { kind: box.getAttribute("data-auto"), enabled: box.checked });
+          paintAutomation(data && data.automation);
+        } catch (e) { box.checked = !box.checked; }
+      });
+    });
+    async function loadAutomation() {
+      try { const data = await fetchJson("/api/notification-prefs"); paintAutomation(data && data.automation); } catch (e) {}
+    }
     function openSettings(section) {
       document.getElementById("settings-overlay").classList.add("show");
+      showSettingsTab(section === "notify" ? "notify" : (section === "screen" ? "env" : "auto"));
+      loadAutomation();
       renderPrefs().then(() => {
         const master = document.getElementById("push-master");
         if (master && master.checked && pushPermission() === "granted") enablePush().catch(() => paintPushState());
