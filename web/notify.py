@@ -53,6 +53,7 @@ PREF_TITLE = {
     "parking": ("충전 자리", "Charging spot"),
     "charge_full": ("완충 권장", "Charge to 100%"),
     "sentry": ("감시 경보", "Sentry alarm"),
+    "sentry_home_charge": ("집 충전 중 감시 모드", "Sentry while charging at home"),
     "vehicle": ("차량 알림", "Vehicle alert"),
     "tire": ("공기압", "Tire pressure"),
     "maintenance": ("정비 시기", "Service due"),
@@ -61,13 +62,17 @@ PREF_TITLE = {
 PREF_GROUP_OF = {kind: (ko, en) for ko, en, kinds in PREF_GROUPS for kind in kinds}
 # Sample of the body the owner actually receives. Kinds are only these seven.
 PREF_EXAMPLE = {
-    "trip_start": ("주행 시작", "Trip start"),
-    "trip_end": ("주행 종료", "Trip end"),
+    "trip_start": ("주행을 시작하면 알려요", "Trip starting"),
+    "trip_end": ("주행을 마치면 알려요", "Trip finishing"),
     "charge_start": ("충전을 시작하면 알려요", "Charging starting"),
     "charge_done": ("충전이 끝나면 알려요", "Charging finishing"),
     "parking": ("충전 자리를 비워야 할 때 알려요", "When a charging spot must be freed"),
     "charge_full": ("한 달에 한 번 완충을 권할 때 알려요", "The monthly full-charge reminder"),
     "sentry": ("감시 경보가 울리면 알려요", "A sentry alarm"),
+    "sentry_home_charge": (
+        "집에서 충전하는 동안 감시 모드를 켜고, 케이블을 빼면 다시 꺼요",
+        "Turn on Sentry while charging at home, and off again when unplugged",
+    ),
     "vehicle": ("차에서 온 경고를 알려요", "A warning from the car"),
     "tire": ("공기압이 낮거나 빠지면 알려요", "Low or leaking tire pressure"),
     "maintenance": ("정비 시기가 되면 알려요", "When service is due"),
@@ -83,6 +88,7 @@ SENTENCE = {
     "tire_leak": ("공기가 빠지고 있어요", "A tire is losing air"),
     "sentry": ("감시 경보가 울렸어요", "Sentry alarm"),
     "sentry_alarm": ("감시 경보가 울렸어요", "Sentry alarm"),
+    "sentry_auto": ("집 충전 중 감시 모드", "Sentry while charging at home"),
     "open_after_park": ("문이 열려 있어요", "Something is open"),
     "vehicle_alert": ("차량 알림이 있어요", "Vehicle alert"),
     "hv_fault": ("고전압 계통을 확인해 주세요", "High-voltage system"),
@@ -170,6 +176,8 @@ def pref_for_alert(alert_kind: str) -> str | None:
         return "maintenance"
     if alert_kind in ("tire_low", "tire_leak", "tpms_warning"):
         return "tire"
+    if alert_kind == "sentry_auto":
+        return "sentry_home_charge"
     if alert_kind == "sentry" or alert_kind.startswith("sentry"):
         return "sentry"
     if alert_kind in ("trip_start", "trip_end"):
@@ -270,11 +278,23 @@ def list_prefs(conn: sqlite3.Connection, vehicle_id: str) -> dict[str, Any]:
             "example_en": ex_en,
             "enabled": _kind_on(conn, vehicle_id, kind),
         })
-    return {"vehicle_id": vehicle_id, "master": master_enabled(conn, vehicle_id), "kinds": kinds}
+    return {"vehicle_id": vehicle_id, "master": master_enabled(conn, vehicle_id), "kinds": kinds,
+            "automation": automation_prefs(conn, vehicle_id)}
+
+
+AUTOMATION_KINDS = ("sentry_home_charge", "sentry_charge_home_only", "sentry_charge_off_at_complete")
+
+
+def automation_prefs(conn: sqlite3.Connection, vehicle_id: str) -> dict[str, bool]:
+    """Automation switches. A missing row means on."""
+    out = {kind: _kind_on(conn, vehicle_id, kind) for kind in AUTOMATION_KINDS}
+    # 충전 완료 시 끄기 is off unless saved on.
+    out["sentry_charge_off_at_complete"] = _pref_row(conn, vehicle_id, "sentry_charge_off_at_complete") == 1
+    return out
 
 
 def set_pref(conn: sqlite3.Connection, vehicle_id: str, kind: str, on: bool) -> dict[str, Any]:
-    if kind != MASTER_KIND and kind not in PREF_TITLE:
+    if kind != MASTER_KIND and kind not in PREF_TITLE and kind not in AUTOMATION_KINDS:
         raise ValueError("unknown notification kind")
     ensure_schema(conn)
     _persist_driving_split(conn, vehicle_id)
@@ -284,7 +304,9 @@ def set_pref(conn: sqlite3.Connection, vehicle_id: str, kind: str, on: bool) -> 
             "ON CONFLICT(vehicle_id, kind) DO UPDATE SET enabled = excluded.enabled",
             (vehicle_id, kind, 1 if on else 0),
         )
-    return list_prefs(conn, vehicle_id)
+    out = list_prefs(conn, vehicle_id)
+    out["automation"] = automation_prefs(conn, vehicle_id)
+    return out
 
 
 def _as_number(raw: Any) -> float | None:
@@ -439,7 +461,7 @@ def list_notifications(conn: sqlite3.Connection, vehicle_id: str, limit: int = 5
 TAB_KINDS = {
     "drive": ("driving", "trip_start", "trip_end"),
     "charge": ("charge_done", "charge_start", "parking", "charge_full"),
-    "security": ("sentry",),
+    "security": ("sentry", "sentry_home_charge"),
     "car": ("vehicle", "maintenance", "tire", "software"),
 }
 

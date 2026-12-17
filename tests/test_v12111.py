@@ -36,12 +36,12 @@ def speed_band(n):
 
 class VersionTests(unittest.TestCase):
     def test_version_strings(self):
-        self.assertIn('const APP_VERSION = "v1.24.4"', HTML)
-        self.assertIn("현재 버전은 v1.24.4입니다.", README)
-        self.assertIn("화면의 제품 버전은 `v1.24.4`", DESIGN)
+        self.assertIn('const APP_VERSION = "v1.24.10"', HTML)
+        self.assertIn("현재 버전은 v1.24.10입니다.", README)
+        self.assertIn("화면의 제품 버전은 `v1.24.10`", DESIGN)
         self.assertIn("## v1.21.11", CHANGELOG)
         self.assertIn('{ version: "1.21.11"', HTML)
-        self.assertIn("/static/i18n.js?v=14", HTML)
+        self.assertIn("/static/i18n.js?v=15", HTML)
 
 
 class SpeedBandTests(unittest.TestCase):

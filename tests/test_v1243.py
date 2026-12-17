@@ -80,7 +80,7 @@ class ClientTests(unittest.TestCase):
 
     def test_english_pattern(self) -> None:
         self.assertIn("out = out.replace(/^모든 탭의 알림 (\\d+)개를 지울까요\\?$/, \"Delete $1 notices from all tabs?\");", I18N)
-        self.assertIn('/static/i18n.js?v=14', HTML)
+        self.assertIn('/static/i18n.js?v=15', HTML)
 
     def test_footer_still_fixed(self) -> None:
         body_end = HTML.index("</div>", HTML.index('id="inbox-list"'))
@@ -186,9 +186,9 @@ class HttpTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_versions(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.24.4"', HTML)
-        self.assertIn("현재 버전은 v1.24.4입니다.", README)
-        self.assertIn("화면의 제품 버전은 `v1.24.4`", DESIGN)
+        self.assertIn('const APP_VERSION = "v1.24.10"', HTML)
+        self.assertIn("현재 버전은 v1.24.10입니다.", README)
+        self.assertIn("화면의 제품 버전은 `v1.24.10`", DESIGN)
         self.assertTrue("\n## v1.24.3\n" in CHANGELOG)
         self.assertIn("\n## v1.24.2\n", CHANGELOG)
         self.assertIn('version: "1.24.3"', HTML)

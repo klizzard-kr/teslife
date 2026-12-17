@@ -1424,6 +1424,12 @@ def check_sentry(conn, vid, ev, now, sender) -> None:
         if row is None or parse_ts(row[0]) < since_dt - PARK_MERGE:
             _set_state(conn, vid, "sentry", on, now)
             return
+    from process.sentry_auto import recently_commanded
+
+    if recently_commanded(conn, vid, on == "on", now):
+        # Teslife switched it (집 충전 중 감시 모드) and already sent its own notice
+        _set_state(conn, vid, "sentry", on, now)
+        return
     msg = "감시 모드 " + ("켜짐" if on == "on" else "꺼짐")
     where = parked_location(conn, vid, ev)
     data: dict[str, Any] = {"sentry": on, "raw": v}
@@ -1664,10 +1670,12 @@ def run_alerts(
     now = now or datetime.now(timezone.utc)
     sender = sender or webhook_sender
     from process.maintenance import SIGNAL_CHECKS
+    from process.sentry_auto import check_sentry_home_charge
 
     for check in (check_trip_start, check_trip_end, check_trip_end_away, check_charge_start, check_charge_end,
                   check_park14h, check_software_update, check_port_open_rates,
-                  check_open_after_park, check_sentry, check_sentry_alarm, check_tpms_warning, *SIGNAL_CHECKS):
+                  check_open_after_park, check_sentry_home_charge, check_sentry, check_sentry_alarm,
+                  check_tpms_warning, *SIGNAL_CHECKS):
         try:
             check(conn, vehicle_id, ev, now, sender)
         except (sqlite3.Error, ValueError, TypeError, KeyError) as exc:
