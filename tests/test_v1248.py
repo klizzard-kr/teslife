@@ -219,7 +219,7 @@ class ScreenTests(unittest.TestCase):
             self.assertIn(ko, I18N)
 
     def test_version(self):
-        self.assertIn('const APP_VERSION = "v1.24.8"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.9"', HTML)
 
 
 if __name__ == "__main__":

@@ -1097,6 +1097,9 @@
     .dim { color: var(--text-secondary); }
     /* v1.24.8: settings sheet tabs (자동화 · 알림 · 환경), same style as the inbox tabs. */
     #settings-overlay .inbox-tabs { flex: 0 0 auto; width: auto; margin: 0; padding: 0 16px; background: var(--surface); }
+    /* v1.24.9: settings sheet keeps the same height as the inbox sheet on every tab. */
+    #settings-overlay .sheet { height: 72vh; max-height: 72vh; display: flex; flex-direction: column; }
+    #settings-overlay .sheet-body { flex: 1 1 auto; min-height: 0; overflow: auto; align-content: start; }
     #settings-auto .auto-row .pref-row { border: 0; }
     #settings-auto .auto-child { margin-left: 20px; padding-left: 12px; border-left: 2px solid var(--line); }
     #settings-auto .auto-child.is-off { opacity: 0.45; }
@@ -2521,8 +2524,9 @@
         });
       });
     }
-    const APP_VERSION = "v1.24.8"; // display constant only
+    const APP_VERSION = "v1.24.9"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.24.9", features: [], fixes: ["설정: 탭(자동화·알림·환경)을 바꿔도 설정 창 높이가 알림 목록처럼 같게 유지돼요. 내용이 길면 설정 창 안에서만 스크롤돼요"] },
       { version: "1.24.8", features: ["설정: 자동화·알림·환경 세 탭으로 나눴어요. 자동화 탭에서 충전 중 감시 모드를 켜고 끌 수 있고, 아래에서 집에서만 켤지도 고를 수 있어요. 집에서만 켜기를 끄면 집 밖에서 충전할 때도 감시 모드를 켜요"], fixes: [] },
       { version: "1.24.7", features: ["집에서 충전을 시작하면 감시 모드를 켜고, 케이블을 빼면 다시 꺼요. 집 밖에서는 차 설정이 알아서 켜니 그대로 둬요. 직접 끈 감시 모드는 다시 켜지 않고, Teslife가 켜지 않은 감시 모드는 끄지 않아요. 켜고 끌 때 앱 알림이 와요. 설정 > 알림 > 보안에서 끌 수 있어요"], fixes: [] },
       { version: "1.24.6", features: [], fixes: ["홈: 차량 상태 카드의 충전 상태가 '충전 중'일 때 아래에 보이던 상세 줄(전력·전류·완충까지·한도)을 빼고 '충전 중'만 보여 줘요"] },
