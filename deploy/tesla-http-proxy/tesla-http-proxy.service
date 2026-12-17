@@ -1,0 +1,25 @@
+[Unit]
+Description=Tesla vehicle-command signing proxy for teslife (127.0.0.1:4443 only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=teslacmd
+Group=teslacmd
+ExecStart=/usr/local/bin/tesla-http-proxy -tls-key /etc/tesla-http-proxy/tls-key.pem -cert /etc/tesla-http-proxy/tls-cert.pem -key-file /etc/tesla-http-proxy/private-key.pem -session-cache /var/lib/teslacmd/session-cache.json -host 127.0.0.1 -port 4443
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=teslacmd
+StateDirectoryMode=0700
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

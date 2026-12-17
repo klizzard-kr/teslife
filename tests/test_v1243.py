@@ -186,9 +186,9 @@ class HttpTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_versions(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.24.6"', HTML)
-        self.assertIn("현재 버전은 v1.24.6입니다.", README)
-        self.assertIn("화면의 제품 버전은 `v1.24.6`", DESIGN)
+        self.assertIn('const APP_VERSION = "v1.24.7"', HTML)
+        self.assertIn("현재 버전은 v1.24.7입니다.", README)
+        self.assertIn("화면의 제품 버전은 `v1.24.7`", DESIGN)
         self.assertTrue("\n## v1.24.3\n" in CHANGELOG)
         self.assertIn("\n## v1.24.2\n", CHANGELOG)
         self.assertIn('version: "1.24.3"', HTML)
