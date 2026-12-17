@@ -1,6 +1,9 @@
 """집 충전 중 감시 모드: turn Sentry on while the car charges at home, off at unplug.
 
 Away from home the car's own setting already arms Sentry, so nothing happens there.
+v1.24.10: with 충전 완료 시 끄기 on, Complete turns Sentry off whoever turned it on
+(once per plug session, recorded as complete_off_session), if 충전 중 감시 모드 is on
+and the home condition holds when 집에서만 켜기 is on.
 Rules:
 - ON: DetailedChargeState is Charging, the car is at home, SentryMode is Off, and this
   plug session has not had its one try yet -> set_sentry_mode on. A flag remembers that
@@ -241,15 +244,30 @@ def check_sentry_home_charge(
 
     # 3. OFF at unplug, only when Teslife turned it on. With 충전 완료 시 끄기, also at Complete.
     complete_off = detailed == "Complete" and off_at_complete(conn, vid)
+    # v1.24.10: with 충전 완료 시 끄기 on, Complete turns off Sentry whoever turned it on,
+    # once per plug session. Needs 충전 중 감시 모드 on and, when 집에서만 켜기 is on, home.
+    any_complete = (complete_off and feature_on(conn, vid) and plug is not None
+                    and st.get("complete_off_session") != plug[0])
     if complete_off:
         off_message = MSG_OFF_COMPLETE
-    if st.get("flag") and (detailed == "Disconnected" or complete_off):
+    if any_complete and sentry is True:
+        session = plug[0]
+        home_ok = True
+        if home_only(conn, vid):
+            home_ok = at_home(conn, vid, ev, now)[0] is True
+        retry_due = bool(pending and pending.get("action") == "off" and pending.get("session") == session)
+        if home_ok and (not pending or retry_due):
+            send(False, session)
+            if not st.get("pending"):  # done, or gave up after the retry: once per plug session
+                st["complete_off_session"] = session
+    elif st.get("flag") and (detailed == "Disconnected" or complete_off):
         session = st.get("on_session") or "?"
         if sentry:
             send(False, session)
         elif sentry is False:
             st.update(flag=False, seen_on=False, pending=None)
-    elif pending and pending.get("action") == "off" and not (st.get("flag") and complete_off):
+    elif pending and pending.get("action") == "off" and not (st.get("flag") and complete_off) \
+            and not (complete_off and st.get("complete_off_session")):
         st["pending"] = None  # plugged back in before the retry: nothing to undo now
 
     # 4. ON while charging at home.

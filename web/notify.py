@@ -62,8 +62,8 @@ PREF_TITLE = {
 PREF_GROUP_OF = {kind: (ko, en) for ko, en, kinds in PREF_GROUPS for kind in kinds}
 # Sample of the body the owner actually receives. Kinds are only these seven.
 PREF_EXAMPLE = {
-    "trip_start": ("주행 시작", "Trip start"),
-    "trip_end": ("주행 종료", "Trip end"),
+    "trip_start": ("주행을 시작하면 알려요", "Trip starting"),
+    "trip_end": ("주행을 마치면 알려요", "Trip finishing"),
     "charge_start": ("충전을 시작하면 알려요", "Charging starting"),
     "charge_done": ("충전이 끝나면 알려요", "Charging finishing"),
     "parking": ("충전 자리를 비워야 할 때 알려요", "When a charging spot must be freed"),

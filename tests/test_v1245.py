@@ -26,12 +26,12 @@ class InboxRowHeightTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_versions(self) -> None:
-        self.assertIn('const APP_VERSION = "v1.24.9"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.10"', HTML)
         self.assertNotIn('const APP_VERSION = "v1.24.5"', HTML)
         self.assertIn('{ version: "1.24.5", features: [], fixes: [', HTML)
         self.assertIn('{ version: "1.24.4", features: [], fixes: [', HTML)
-        self.assertIn("현재 버전은 v1.24.9입니다.", README)
-        self.assertIn("화면의 제품 버전은 \x60v1.24.9\x60", DESIGN)
+        self.assertIn("현재 버전은 v1.24.10입니다.", README)
+        self.assertIn("화면의 제품 버전은 \x60v1.24.10\x60", DESIGN)
         self.assertIn("\n## v1.24.6\n", CHANGELOG)
         self.assertIn("\n## v1.24.4\n", CHANGELOG)
 

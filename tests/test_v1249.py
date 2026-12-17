@@ -1,4 +1,4 @@
-"""v1.24.9: the settings sheet keeps a fixed 72vh height like the inbox sheet."""
+"""v1.24.10: the settings sheet keeps a fixed 72vh height like the inbox sheet."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ class SettingsHeightTests(unittest.TestCase):
             self.assertIn(tab, HTML)
 
     def test_version(self):
-        self.assertIn('const APP_VERSION = "v1.24.9"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.10"', HTML)
         self.assertIn('{ version: "1.24.9"', HTML)
 
 

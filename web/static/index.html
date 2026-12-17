@@ -1759,15 +1759,15 @@
       <div class="sheet-body">
         <section class="settings-block settings-pane" id="settings-auto" data-pane="auto">
           <div class="auto-row">
-            <label class="pref-row"><span class="pref-label"><span class="pref-text">충전 중 감시 모드</span><span class="pref-example">충전을 시작하면 감시 모드를 켜고, 케이블을 빼면 다시 꺼요</span></span>
+            <label class="pref-row"><span class="pref-text">충전을 시작하면 감시 모드를 켜요</span>
               <span class="ios-switch"><input type="checkbox" role="switch" id="auto-sentry-charge" data-auto="sentry_home_charge" checked><span class="knob"></span></span></label>
           </div>
           <div class="auto-row auto-child" id="auto-home-only-row">
-            <label class="pref-row"><span class="pref-label"><span class="pref-text">집에서만 켜기</span><span class="pref-example">집에서 충전할 때만 감시 모드를 켜요</span></span>
+            <label class="pref-row"><span class="pref-text">집에서 충전할 때만 켜요</span>
               <span class="ios-switch"><input type="checkbox" role="switch" id="auto-home-only" data-auto="sentry_charge_home_only" checked><span class="knob"></span></span></label>
           </div>
           <div class="auto-row auto-child" id="auto-off-complete-row">
-            <label class="pref-row"><span class="pref-label"><span class="pref-text">충전 완료 시 끄기</span><span class="pref-example">충전이 끝나면 케이블을 빼기 전에도 감시 모드를 꺼요</span></span>
+            <label class="pref-row"><span class="pref-text">충전이 끝나면 꺼요</span>
               <span class="ios-switch"><input type="checkbox" role="switch" id="auto-off-complete" data-auto="sentry_charge_off_at_complete"><span class="knob"></span></span></label>
           </div>
         </section>
@@ -2524,8 +2524,9 @@
         });
       });
     }
-    const APP_VERSION = "v1.24.9"; // display constant only
+    const APP_VERSION = "v1.24.10"; // display constant only
     const RELEASE_NOTES = [
+      { version: "1.24.10", features: ["자동화: 충전 완료 시 끄기가 켜져 있으면 감시 모드를 누가 켰든, 충전 도중에 설정을 켰든 충전이 끝나면 감시 모드를 한 번 꺼요. 충전이 멈춘(Stopped) 상태에서는 끄지 않아요"], fixes: ["설정: 자동화 탭의 세 스위치를 알림 탭처럼 한 줄 문장으로 적어요. 알림 탭의 주행 시작·주행 종료 문구도 다른 알림과 같은 말투로 맞췄어요"] },
       { version: "1.24.9", features: [], fixes: ["설정: 탭(자동화·알림·환경)을 바꿔도 설정 창 높이가 알림 목록처럼 같게 유지돼요. 내용이 길면 설정 창 안에서만 스크롤돼요"] },
       { version: "1.24.8", features: ["설정: 자동화·알림·환경 세 탭으로 나눴어요. 자동화 탭에서 충전 중 감시 모드를 켜고 끌 수 있고, 아래에서 집에서만 켤지도 고를 수 있어요. 집에서만 켜기를 끄면 집 밖에서 충전할 때도 감시 모드를 켜요"], fixes: [] },
       { version: "1.24.7", features: ["집에서 충전을 시작하면 감시 모드를 켜고, 케이블을 빼면 다시 꺼요. 집 밖에서는 차 설정이 알아서 켜니 그대로 둬요. 직접 끈 감시 모드는 다시 켜지 않고, Teslife가 켜지 않은 감시 모드는 끄지 않아요. 켜고 끌 때 앱 알림이 와요. 설정 > 알림 > 보안에서 끌 수 있어요"], fixes: [] },

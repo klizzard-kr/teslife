@@ -157,15 +157,15 @@ class OffAtCompleteTests(Base):
         self.assertEqual(self.cmd.calls, [True, False])
         self.assertEqual(self.sent[-1]["message"], sa.MSG_OFF)
 
-    def test_user_sentry_never_turned_off_at_complete(self):
+    def test_user_sentry_turned_off_at_complete_since_v12410(self):
         set_pref(self.conn, VID, "sentry_charge_off_at_complete", True)
         self.plug_and_charge(sentry="Armed")
         self.run_at(2.5)
         self.add(60, "DetailedChargeState", "Complete")
         self.run_at(60.5)
-        self.assertEqual(self.cmd.calls, [])
+        self.assertEqual(self.cmd.calls, [False])  # v1.24.10: whoever turned it on
 
-    def test_manual_override_respected_at_complete(self):
+    def test_manual_override_turned_off_at_complete_since_v12410(self):
         set_pref(self.conn, VID, "sentry_charge_off_at_complete", True)
         self.turn_on_at_home()
         self.add(10, "SentryMode", "Off")
@@ -174,7 +174,7 @@ class OffAtCompleteTests(Base):
         self.run_at(20.5)
         self.add(60, "DetailedChargeState", "Complete")
         self.run_at(60.5)
-        self.assertEqual(self.cmd.calls, [True])
+        self.assertEqual(self.cmd.calls, [True, False])  # v1.24.10
 
     def test_complete_off_failure_retries_once(self):
         set_pref(self.conn, VID, "sentry_charge_off_at_complete", True)
@@ -198,7 +198,7 @@ class ScreenChildTests(unittest.TestCase):
     def test_second_child_present(self):
         self.assertIn('data-auto="sentry_charge_off_at_complete"', HTML)
         self.assertLess(HTML.index('id="auto-home-only"'), HTML.index('id="auto-off-complete"'))
-        self.assertIn("충전이 끝나면 케이블을 빼기 전에도 감시 모드를 꺼요", HTML)
+        self.assertIn("충전이 끝나면 꺼요", HTML)
 
 
 class ScreenTests(unittest.TestCase):
@@ -219,7 +219,7 @@ class ScreenTests(unittest.TestCase):
             self.assertIn(ko, I18N)
 
     def test_version(self):
-        self.assertIn('const APP_VERSION = "v1.24.9"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.10"', HTML)
 
 
 if __name__ == "__main__":
