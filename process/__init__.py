@@ -306,7 +306,9 @@ WHEELS = ("fl", "fr", "rl", "rr")
 DRIVE_GEARS = ("D", "R", "N")
 COLD_PARK = timedelta(hours=3)  # Tesla: check tires 'cold', after the car has been stationary for over three hours
 WARM_AFTER = timedelta(minutes=30)
-TIRE_BEFORE_MAX_AGE = timedelta(hours=12)
+# Wake-up can re-broadcast the parked TPMS cache in the first seconds of a trip,
+# before the wheels have rolled and the sensors send a fresh measurement.
+TIRE_WAKE_WINDOW = timedelta(seconds=60)
 MIN_TRIP_KM = 0.1
 ODO_STEP_KM = 0.161  # one odometer step is about 0.1 mile; a smaller delta is not a real reading
 MIN_TRIP_SECONDS = 60.0
@@ -1143,18 +1145,61 @@ def _tire_json(c: tuple[datetime, float, float, float, float] | None) -> str | N
     )
 
 
+def _tpms_values(c: tuple[datetime, float, float, float, float]) -> tuple[float, float, float, float]:
+    return c[1], c[2], c[3], c[4]
+
+
+def _fresh_trip_tires(
+    candidates: list[tuple[datetime, float, float, float, float]],
+    start: datetime,
+    end: datetime,
+) -> list[tuple[datetime, float, float, float, float]]:
+    """In-trip TPMS samples, without the parked cache or its wake-up echo.
+
+    Sensors sleep while parked. A reading at or before `start` is the previous
+    cache, even when the car stamps it as the car wakes. After `start`, a leading
+    sample that still matches that cache is the same echo when it arrives in the
+    first seconds, before a later fresh update. Later samples that happen to
+    match (a warm back-to-back drive) stay.
+    """
+    ordered = sorted(candidates, key=lambda c: c[0])
+    cached = None
+    for c in ordered:
+        if c[0] <= start:
+            cached = c
+        else:
+            break
+    during = [c for c in ordered if start < c[0] <= end + WARM_AFTER]
+    if cached is None or not during:
+        return during
+    cache_vals = _tpms_values(cached)
+    differs = any(_tpms_values(c) != cache_vals for c in during)
+    if differs:
+        i = 0
+        while (
+            i < len(during)
+            and _tpms_values(during[i]) == cache_vals
+            and during[i][0] <= start + TIRE_WAKE_WINDOW
+        ):
+            i += 1
+        return during[i:]
+    if all(c[0] <= start + TIRE_WAKE_WINDOW for c in during):
+        return []
+    return during
+
+
 def _tires_around(
     candidates: list[tuple[datetime, float, float, float, float]],
     start: datetime,
     end: datetime,
 ) -> tuple[str | None, str | None]:
-    before = [c for c in candidates if start - TIRE_BEFORE_MAX_AGE <= c[0] <= start]
-    after = [c for c in candidates if start < c[0] <= end + WARM_AFTER]
-    if not before:
-        # first reading right after shifting out of P is still "before driving"
-        early = [c for c in candidates if start <= c[0] <= start + timedelta(minutes=2)]
-        before = early[:1]
-    return _tire_json(before[-1] if before else None), _tire_json(after[-1] if after else None)
+    fresh = _fresh_trip_tires(candidates, start, end)
+    if not fresh:
+        return None, None
+    if len(fresh) == 1:
+        # One measurement is the trip's reading, not a before/after pair.
+        return None, _tire_json(fresh[0])
+    return _tire_json(fresh[0]), _tire_json(fresh[-1])
 
 
 def speed_distance_km(ev: Events, start: datetime, end: datetime) -> float | None:
@@ -2577,6 +2622,54 @@ def process_db(
         conn.close()
 
 
+def recompute_trip_tires(conn: sqlite3.Connection, vehicle_id: str | None = None) -> int:
+    """Refresh trips.tire_before / tire_after from remaining raw signals.
+
+    Other trip columns stay as stored. Trips that started before the raw-signal
+    keep window are left alone, because their in-trip TPMS samples may already
+    have been pruned.
+    """
+    vehicle_ids = (
+        [vehicle_id]
+        if vehicle_id
+        else [
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT vehicle_id FROM trips ORDER BY vehicle_id"
+            ).fetchall()
+        ]
+    )
+    updated = 0
+    for vid in vehicle_ids:
+        newest = conn.execute(
+            "SELECT MAX(ts) FROM signals WHERE vehicle_id = ?", (vid,)
+        ).fetchone()
+        if not newest or not newest[0]:
+            continue
+        cutoff = parse_ts(newest[0]) - timedelta(days=RAW_KEEP_DAYS)
+        ev = _load_events(conn, vid, None)
+        candidates = _tpms_candidates(ev)
+        rows = conn.execute(
+            "SELECT start_ts, end_ts, tire_before, tire_after FROM trips "
+            "WHERE vehicle_id = ? ORDER BY start_ts",
+            (vid,),
+        ).fetchall()
+        for start_ts, end_ts, old_before, old_after in rows:
+            start = parse_ts(start_ts)
+            if start < cutoff:
+                continue
+            before, after = _tires_around(candidates, start, parse_ts(end_ts))
+            if before == old_before and after == old_after:
+                continue
+            conn.execute(
+                "UPDATE trips SET tire_before = ?, tire_after = ? "
+                "WHERE vehicle_id = ? AND start_ts = ?",
+                (before, after, vid, start_ts),
+            )
+            updated += 1
+    return updated
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Build trips, charges, tire readings, parked usage and hourly battery from signals."
@@ -2584,7 +2677,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", default="signals.db", help="SQLite database path (default: signals.db)")
     parser.add_argument("--no-seed", action="store_true", help="skip insurance and consumable item seeds")
     parser.add_argument("--full", action="store_true", help="recompute from all raw signals")
+    parser.add_argument(
+        "--recompute-tires",
+        action="store_true",
+        help="refresh tire_before/tire_after on stored trips without rewriting other columns",
+    )
     args = parser.parse_args(argv)
+    if args.recompute_tires:
+        conn = connect(args.db)
+        try:
+            with conn:
+                n = recompute_trip_tires(conn)
+        finally:
+            conn.close()
+        print(f"recomputed tires on {n} trip(s) in {args.db}")
+        return 0
     if args.full:
         conn = connect(args.db)
         with conn:
