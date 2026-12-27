@@ -123,6 +123,46 @@ class ChunkTests(unittest.TestCase):
         self.assertEqual(len(res["segments"]), 1)
 
 
+class ShortDetourTests(unittest.TestCase):
+    """Short GPS hops must not accept a road path hundreds of metres longer than the gap."""
+
+    def key(self, p):
+        return (round(p[0], 6), round(p[1], 6))
+
+    def test_threshold_rejects_short_hop_detours(self):
+        self.assertFalse(pm._detour_ok(261.0, 22.0))
+        self.assertFalse(pm._detour_ok(456.0, 24.0))
+        self.assertTrue(pm._detour_ok(40.0, 22.0))   # snap / corner on a short hop
+        self.assertTrue(pm._detour_ok(90.0, 20.0))   # still within +100 m
+        self.assertTrue(pm._detour_ok(900.0, 600.0))  # longer gap, 2.5x still allows a real detour
+
+    def test_short_middle_detour_falls_back_to_raw(self):
+        pts = line(10)
+        straight = distance_m(pts[4], pts[5])
+        self.assertAlmostEqual(straight, 20.0, delta=1.0)
+        m = pm.LocalOsrmMatcher(opener=FakeOsrm(detour={self.key(pts[4]): 241.0}))  # ~261 m road
+        res = m.match(pts)
+        self.assertEqual(m.last_info["straight_legs"], 1)
+        self.assertEqual(len(res["segments"]), 3)  # road, raw hop, road
+        self.assertEqual(res["segments"][1], [[pts[4][0], pts[4][1]], [pts[5][0], pts[5][1]]])
+        self.assertAlmostEqual(res["matched_ratio"], 8 / 9)
+
+    def test_short_middle_longer_detour_falls_back_to_raw(self):
+        pts = line(10)
+        m = pm.LocalOsrmMatcher(opener=FakeOsrm(detour={self.key(pts[4]): 436.0}))  # ~456 m road
+        res = m.match(pts)
+        self.assertEqual(m.last_info["straight_legs"], 1)
+        self.assertEqual(res["segments"][1], [[pts[4][0], pts[4][1]], [pts[5][0], pts[5][1]]])
+
+    def test_short_hop_modest_road_still_follows_road(self):
+        pts = line(10)
+        m = pm.LocalOsrmMatcher(opener=FakeOsrm(detour={self.key(pts[4]): 40.0}))  # turn / snap
+        res = m.match(pts)
+        self.assertEqual(m.last_info["straight_legs"], 0)
+        self.assertEqual(len(res["segments"]), 1)
+        self.assertAlmostEqual(res["matched_ratio"], 1.0)
+
+
 class EndLegTests(unittest.TestCase):
     """: trip ends are judged strictly and joined to the raw first/last point."""
 
@@ -152,10 +192,10 @@ class EndLegTests(unittest.TestCase):
         m = pm.LocalOsrmMatcher(opener=FakeOsrm(detour={self.key(pts[-2]): 220.0}))
         m.match(pts)
         self.assertEqual(m.last_info["straight_legs"], 1)
-        # the same detour in the middle passes the ordinary (looser) check
+        # the same detour in the middle is also rejected: a ~20 m hop cannot take a 240 m road
         m2 = pm.LocalOsrmMatcher(opener=FakeOsrm(detour={self.key(pts[4]): 220.0}))
         m2.match(pts)
-        self.assertEqual(m2.last_info["straight_legs"], 0)
+        self.assertEqual(m2.last_info["straight_legs"], 1)
 
     def test_small_snap_kept_and_joined(self):
         pts = line(10)
