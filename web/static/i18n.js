@@ -611,6 +611,7 @@
     "와이퍼 열선": "Wiper heat",
     "급회전": "Hard turn",
     "운전 시간": "Driving time",
+    "충전 시간": "Charging time",
     "평균 출력": "Avg power",
     "원/kWh": "원/kWh",
     "kW": "kW",

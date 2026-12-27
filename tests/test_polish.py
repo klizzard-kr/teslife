@@ -37,7 +37,8 @@ class LedgerMissingTests(unittest.TestCase):
 
 class PolishHtmlTests(unittest.TestCase):
     def test_sheets_keep_wording_and_theme_tokens(self) -> None:
-        self.assertIn("쓴 전력", HTML)
+        self.assertIn("사용량", HTML)
+        self.assertNotIn("쓴 전력", HTML)
         self.assertIn("충전 정보 입력", HTML)
         self.assertIn('id="theme-select"', HTML)
         self.assertIn("teslife-theme", HTML)

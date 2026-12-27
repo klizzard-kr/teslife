@@ -47,6 +47,9 @@ class I18nScriptTests(unittest.TestCase):
         self.assertEqual(_node('TeslifeI18n.setLanguage("en", false), TeslifeI18n.t("차량 상태")'), "Vehicle")
         self.assertEqual(_node('TeslifeI18n.setLanguage("en", false), TeslifeI18n.t("우리집 메모")'), "우리집 메모")
         self.assertEqual(_node('TeslifeI18n.setLanguage("en", false), TeslifeI18n.t("약 1,234원")'), "about 1,234원")
+        self.assertEqual(_node('TeslifeI18n.setLanguage("en", false), TeslifeI18n.t("충전 시간")'), "Charging time")
+        self.assertEqual(_node('TeslifeI18n.setLanguage("en", false), TeslifeI18n.t("사용량")'), "Energy")
+        self.assertEqual(_node('TeslifeI18n.setLanguage("en", false), TeslifeI18n.t("충전량")'), "Energy")
         store = (
             "const mem = {v:null, getItem(k){return this.v;}, setItem(k,val){this.v=val;}};"
             "TeslifeI18n.writeLang(mem, 'en');"

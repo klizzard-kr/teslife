@@ -16,7 +16,7 @@ KST = timezone(timedelta(hours=9))
 WHEEL_LABELS = ("앞 왼쪽", "앞 오른쪽", "뒤 왼쪽", "뒤 오른쪽")
 # Trip detail, then the alert-only rows. Tires stay last, as on the request.
 _TRIP_ROW_ORDER = (
-    "거리", "시간", "쓴 전력", "전비",
+    "거리", "시간", "사용량", "전비",
     "배터리", "주행가능",
     "회생", "급가속", "급제동",
     "최대 출력", "최대 회생",
@@ -35,6 +35,7 @@ _LABEL_ALIAS = {
     "주행가능거리": "주행가능",
     "에너지": "배터리 저장량",
     "종류": "전류",
+    "쓴 전력": "사용량",
 }
 WHEEL_KEYS = ("fl", "fr", "rl", "rr")
 _WHEEL_KEY = dict(zip(WHEEL_LABELS, WHEEL_KEYS))

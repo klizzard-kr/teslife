@@ -519,16 +519,28 @@ class FeedbackHtmlTests(unittest.TestCase):
         self.assertNotIn("기존 기록은 남아요", self.html)
         self.assertIn('id="charges-summary"', self.html)
         i = self.html.index('getElementById("charges-summary").innerHTML')
-        block = self.html[i:i + 700]
+        block = self.html[i:i + 900]
         self.assertIn('["횟수"', block)
+        self.assertIn('["충전량"', block)
+        self.assertIn('["충전 시간"', block)
         self.assertIn('["비용"', block)
         self.assertIn('["평균 단가"', block)
         self.assertIn('["충전효율"', block)
+        self.assertLess(block.index('["횟수"'), block.index('["충전량"'))
+        self.assertLess(block.index('["충전량"'), block.index('["충전 시간"'))
+        self.assertLess(block.index('["충전 시간"'), block.index('["충전효율"'))
+        self.assertLess(block.index('["충전효율"'), block.index('["비용"'))
+        self.assertLess(block.index('["비용"'), block.index('["평균 단가"'))
+        self.assertIn("#charges-summary { grid-template-columns: 1fr 1fr; }", self.html)
         self.assertNotIn("건 기준", self.html)
         self.assertIn('["충전효율", eff]', block)
         self.assertNotIn('["손실률"', block)
         self.assertNotIn("주차 중 소모", block)
         self.assertNotIn('["AC"', block)
+        trips = self.html[self.html.index('getElementById("trips-summary").innerHTML'):]
+        trips = trips[:trips.index("]);") + 3]
+        self.assertIn('["사용량"', trips)
+        self.assertNotIn("쓴 전력", trips)
 
 
 class ChargeSummaryRateTests(_Tmp):
@@ -563,6 +575,31 @@ class ChargeSummaryRateTests(_Tmp):
         self.assertIsNone(empty["loss_pct"])
         self.assertIsNone(empty["efficiency_pct"])
         self.assertIsNone(empty["unit_krw_per_kwh"])
+        self.assertAlmostEqual(got["kwh"], 26.73 + 7.98 + 20.0, places=2)
+
+    def test_charge_minutes_drop_paused_intervals(self) -> None:
+        # Plugged in 60 + 30 + 10 minutes. The first two rows store active_s with
+        # the pause taken out; the third has no active_s so the span is used.
+        rows = [
+            ("2026-11-10T01:00:00Z", "2026-11-10T02:00:00Z", 12.0, 40 * 60),
+            ("2026-11-10T03:00:00Z", "2026-11-10T03:30:00Z", 8.0, 20 * 60),
+            ("2026-11-10T04:00:00Z", "2026-11-10T04:10:00Z", 3.5, None),
+        ]
+        for start, end, kwh, active in rows:
+            self.conn.execute(
+                "INSERT INTO charges (vehicle_id, start_ts, end_ts, kind, kwh_added, active_s) "
+                "VALUES (?,?,?,?,?,?)",
+                (VID, start, end, "AC", kwh, active),
+            )
+        self.conn.commit()
+        got = menu.charges_summary(self.conn, VID, "2026-11-10", "2026-11-10")
+        self.assertEqual(got["charge_count"], 3)
+        self.assertAlmostEqual(got["kwh"], 23.5, places=2)
+        self.assertAlmostEqual(got["charge_minutes"], 70.0, places=1)
+        plugged = menu.charges_summary(self.conn, VID, "2026-11-11", "2026-11-11")
+        self.assertEqual(plugged["charge_count"], 0)
+        self.assertEqual(plugged["kwh"], 0.0)
+        self.assertEqual(plugged["charge_minutes"], 0.0)
 
     def test_recent_without_discount_stays_while_the_year_includes_it(self) -> None:
         for i in range(5):

@@ -1,7 +1,7 @@
 """Net energy of one drive: battery-percent drop times kWh in one percent.
 
 The stored trip kWh used to be the rise of LifetimeEnergyUsed (gross, regen still
-inside it). Screens that show 쓴 전력 and 전비 use this net figure instead.
+inside it). Screens that show 사용량 and 전비 use this net figure instead.
 LifetimeEnergyUsed, EnergyRemaining and BatteryLevel samples are left as recorded.
 """
 

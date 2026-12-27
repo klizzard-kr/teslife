@@ -464,8 +464,8 @@ class ScreenTests(unittest.TestCase):
         self.assertIn("overscroll-behavior: contain", HTML)
         grid = HTML[HTML.index("function tripSheetHtml"):HTML.index("function openTripSheet")]
         self.assertLess(grid.index('keyCell("거리"'), grid.index('keyCell("시간"'))
-        self.assertLess(grid.index('keyCell("시간"'), grid.index('keyCell("쓴 전력"'))
-        self.assertLess(grid.index('keyCell("쓴 전력"'), grid.index('keyCell("전비"'))
+        self.assertLess(grid.index('keyCell("시간"'), grid.index('keyCell("사용량"'))
+        self.assertLess(grid.index('keyCell("사용량"'), grid.index('keyCell("전비"'))
         self.assertIn('foldHtml("에너지 상세", ""', HTML)
         self.assertIn('foldHtml("운전 패턴"', HTML)
         self.assertIn('seatPhrase("운전석"', HTML)

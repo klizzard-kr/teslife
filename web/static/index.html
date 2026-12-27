@@ -3041,7 +3041,7 @@
       const pairs = [];
       const add = (k, v) => { if (v !== null && v !== undefined && v !== "" && v !== "—") pairs.push([k, v]); };
       add("걸린 시간", fmtMin(t.duration_s));
-      add("쓴 전력", t.kwh == null ? null : (t.kwh_estimated ? "약 " : "") + fmt(t.kwh, 2) + " kWh");
+      add("사용량", t.kwh == null ? null : (t.kwh_estimated ? "약 " : "") + fmt(t.kwh, 2) + " kWh");
       add("전비", t.km_per_kwh == null ? null : (t.kwh_estimated ? "약 " : "") + fmt(t.km_per_kwh, 1) + " km/kWh");
       if (t.avg_speed != null || t.max_speed != null) add("평균·최고 속도", fmt(t.avg_speed, 0) + " · " + fmt(t.max_speed, 0) + " km/h");
       if (t.start_soc != null || t.end_soc != null) add("배터리", socChangeText(t.start_soc, t.end_soc));
@@ -5989,7 +5989,7 @@
       fitTo(map, data.bounds);
     }
     function tripListEnergy(t) {
-      // Under 0.1 km (a parking shuffle) the list shows 쓴 전력 only. Longer rows show 전비.
+      // Under 0.1 km (a parking shuffle) the list shows 사용량 only. Longer rows show 전비.
       const approx = t.kwh_estimated ? "약 " : "";
       const short = t.km != null && Number(t.km) < 0.1;
       if (short) return t.kwh == null ? "" : "<span class='trip-sub'>" + approx + fmt(t.kwh, 2) + " kWh</span>";
@@ -6198,7 +6198,7 @@
         "<div class='key-grid'>" +
         keyCell("거리", t.km == null ? null : fmtTripDistance(t.km), "") +
         keyCell("시간", t.duration_s == null ? null : fmtMin(t.duration_s), "") +
-        keyCell("쓴 전력", t.kwh == null ? null : approx + fmtFixed(t.kwh, 2), "kWh") +
+        keyCell("사용량", t.kwh == null ? null : approx + fmtFixed(t.kwh, 2), "kWh") +
         keyCell("전비", t.km_per_kwh == null ? null : approx + fmt(t.km_per_kwh, 1), "km/kWh") +
         "</div>" +
         socBarHtml(t.start_soc, t.end_soc) +
@@ -6269,7 +6269,7 @@
         ["거리", fmt(sum.km, 1) + " km"],
         ["운전 시간", sum.drive_minutes ? fmtMinutes(sum.drive_minutes) : null],
         ["전비", sum.km_per_kwh != null ? fmt(sum.km_per_kwh, 1) + " km/kWh" : null],
-        ["쓴 전력", sum.kwh != null ? fmt(sum.kwh, 1) + " kWh" : null],
+        ["사용량", sum.kwh != null ? fmt(sum.kwh, 1) + " kWh" : null],
         ["회생", regen],
       ]);
       await ensureTripsMap();
@@ -6651,9 +6651,11 @@
       const eff = effPct != null ? fmt(effPct, 1) + "%" : "<span class='subnote'>계산할 정보가 없어요</span>";
       document.getElementById("charges-summary").innerHTML = metricHtml([
         ["횟수", sum.charge_count + "회"],
+        ["충전량", sum.charge_count && sum.kwh != null ? fmt(sum.kwh, 1) + " kWh" : null],
+        ["충전 시간", sum.charge_minutes ? fmtMinutes(sum.charge_minutes) : null],
+        ["충전효율", eff],
         ["비용", cost],
         ["평균 단가", unit],
-        ["충전효율", eff],
       ]);
       await ensureChargesMap();
       if (gen !== chargesGen) return;
