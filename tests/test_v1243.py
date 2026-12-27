@@ -80,7 +80,7 @@ class ClientTests(unittest.TestCase):
 
     def test_english_pattern(self) -> None:
         self.assertIn("out = out.replace(/^모든 탭의 알림 (\\d+)개를 지울까요\\?$/, \"Delete $1 notices from all tabs?\");", I18N)
-        self.assertIn('/static/i18n.js?v=15', HTML)
+        self.assertIn('/static/i18n.js?v=16', HTML)
 
     def test_footer_still_fixed(self) -> None:
         body_end = HTML.index("</div>", HTML.index('id="inbox-list"'))

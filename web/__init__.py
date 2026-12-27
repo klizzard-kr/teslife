@@ -243,6 +243,7 @@ def live_payload(
     signals.pop("Location", None)  # position is shown only as trip routes
     trip, charging = in_progress_flags(signals)
     last_ts = max((s["ts"] for s in signals.values()), default=None)
+    tire_temp = _tire_temp_payload(conn, vehicle_id, signals, trip)
     return {
         "vehicle_id": vehicle_id,
         "signals": signals,
@@ -253,27 +254,64 @@ def live_payload(
             (signals.get("DetailedChargeState") or {}).get("value"),
             (signals.get("ChargeState") or {}).get("value"),
         ),
-        "tire_alert": _displayed_tire_alert(signals),
+        "tire_alert": _displayed_tire_alert(conn, vehicle_id, signals, trip, tire_temp),
+        "tire_temp": tire_temp,
     }
 
 
-def _displayed_tire_alert(signals: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Home warning from the same psi the tiles show, not a colder stored reading."""
-    from ledger.tires import displayed_low_wheels, get_tire_settings
-
-    settings = get_tire_settings()
-    pressures = {}
+def _live_pressures(signals: dict[str, dict[str, Any]]) -> dict[str, float]:
+    pressures: dict[str, float] = {}
     for wheel, name in WHEEL_SIGNALS.items():
         raw = (signals.get(name) or {}).get("value")
         if isinstance(raw, (int, float)):
             pressures[wheel] = raw
-    low = displayed_low_wheels(pressures, settings)
+    return pressures
+
+
+def _tire_temp_payload(
+    conn: sqlite3.Connection,
+    vehicle_id: str,
+    signals: dict[str, dict[str, Any]],
+    trip_in_progress: bool,
+) -> dict[str, Any]:
+    from ledger.tires import tire_temp_snapshot
+
+    return tire_temp_snapshot(
+        conn,
+        vehicle_id,
+        trip_in_progress=trip_in_progress,
+        pressures=_live_pressures(signals),
+    )
+
+
+def _displayed_tire_alert(
+    conn: sqlite3.Connection,
+    vehicle_id: str,
+    signals: dict[str, dict[str, Any]],
+    trip_in_progress: bool = False,
+    tire_temp: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Home warning from the psi the tiles imply, not a colder stored reading.
+
+    When parked with a >= 3 °C shift since the pressures were actually measured,
+    the 39 psi line uses the current-temperature estimate.
+    """
+    from ledger.tires import alert_pressures, displayed_low_wheels, get_tire_settings
+
+    settings = get_tire_settings()
+    pressures = _live_pressures(signals)
+    temp = tire_temp if tire_temp is not None else _tire_temp_payload(
+        conn, vehicle_id, signals, trip_in_progress
+    )
+    judged, basis = alert_pressures(pressures, temp)
+    low = displayed_low_wheels(judged, settings)
     return {
         "alert": bool(low),
         "wheels": low,
         "threshold_psi": settings["low_psi"],
         "recommended_psi": settings["recommended_psi"],
-        "basis": "displayed",
+        "basis": basis,
+        "tire_temp": temp,
     }
 
 

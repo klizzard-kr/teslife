@@ -1160,8 +1160,11 @@
     .tire-cell { background: var(--bg); border-radius: 10px; padding: 10px 8px; min-width: 0; }
     .tire-cell .tw { color: var(--text-secondary); font-size: 12px; line-height: 18px; }
     .tire-cell .tv { font-size: 18px; line-height: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .tire-cell .te { color: var(--text-secondary); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
+    .tire-cell .te[hidden], .tire-meta[hidden] { display: none; }
     .tire-cell.is-low { background: var(--warn-surface); box-shadow: inset 3px 0 0 var(--tire-warn); }
-    .tire-cell.is-low .tv, .tire-cell.is-low .tw { color: var(--tire-warn); }
+    .tire-cell.is-low .tv, .tire-cell.is-low .tw, .tire-cell.is-low .te { color: var(--tire-warn); }
+    .tire-meta { color: var(--text-secondary); font-size: 12px; line-height: 18px; margin: 8px 0 0; }
     .tire-note { color: var(--tire-warn); background: var(--warn-surface); border-radius: 8px; padding: 8px 10px; margin: 10px 0 0; font-size: 13px; line-height: 20px; }
     .sheet-kicker { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 20px; }
     .sheet-route { margin: 0; font-size: 16px; line-height: 24px; }
@@ -1483,12 +1486,13 @@
       <section class="card" id="tire-card">
         <div class="card-head"><h2>타이어 공기압</h2><button type="button" id="pressure-unit" class="unit-tag tire-unit" aria-label="공기압 단위">psi</button></div>
         <div class="tire-board" id="home-tires">
-          <div class="tire-cell" id="m-fl" data-wheel="fl"><div class="tw">앞 좌측</div><div class="value tv" id="v-fl"></div></div>
-          <div class="tire-cell" id="m-fr" data-wheel="fr"><div class="tw">앞 우측</div><div class="value tv" id="v-fr"></div></div>
+          <div class="tire-cell" id="m-fl" data-wheel="fl"><div class="tw">앞 좌측</div><div class="value tv" id="v-fl"></div><div class="te" id="e-fl" hidden></div></div>
+          <div class="tire-cell" id="m-fr" data-wheel="fr"><div class="tw">앞 우측</div><div class="value tv" id="v-fr"></div><div class="te" id="e-fr" hidden></div></div>
           <div class="tire-car" id="home-car"></div>
-          <div class="tire-cell" id="m-rl" data-wheel="rl"><div class="tw">뒤 좌측</div><div class="value tv" id="v-rl"></div></div>
-          <div class="tire-cell" id="m-rr" data-wheel="rr"><div class="tw">뒤 우측</div><div class="value tv" id="v-rr"></div></div>
+          <div class="tire-cell" id="m-rl" data-wheel="rl"><div class="tw">뒤 좌측</div><div class="value tv" id="v-rl"></div><div class="te" id="e-rl" hidden></div></div>
+          <div class="tire-cell" id="m-rr" data-wheel="rr"><div class="tw">뒤 우측</div><div class="value tv" id="v-rr"></div><div class="te" id="e-rr" hidden></div></div>
         </div>
+        <p id="tire-meta" class="tire-meta" hidden></p>
         <p id="tire-note" class="tire-note" hidden></p>
       </section>
       <section class="card" id="temp-card">
@@ -2209,7 +2213,7 @@
     </div>
   </div>
 
-  <script src="/static/i18n.js?v=15"></script>
+  <script src="/static/i18n.js?v=16"></script>
   <script src="/static/naver-map.js?v=7"></script>
   <script>
     function mapLib() {
@@ -2800,6 +2804,7 @@
       document.getElementById("v-fr").textContent = fmtPsi(signalValue(live, "TpmsPressureFr"));
       document.getElementById("v-rl").textContent = fmtPsi(signalValue(live, "TpmsPressureRl"));
       document.getElementById("v-rr").textContent = fmtPsi(signalValue(live, "TpmsPressureRr"));
+      paintTireTemp(live);
       document.getElementById("v-inside").textContent = fmt(signalValue(live, "InsideTemp"), 1) + " °C";
       document.getElementById("v-outside").textContent = fmt(signalValue(live, "OutsideTemp"), 1) + " °C";
       setNamedValue("v-sentry", parkedWord(signalValue(live, "SentryMode"), ["Idle", "Armed", "Aware", "Panic", "Quiet"], ["Off"]) || "미확인");
@@ -2864,13 +2869,88 @@
       el.textContent = text;
       el.classList.toggle("is-unknown", text === "미확인");
     }
+    function tireTempInfo(live) {
+      return (live && (live.tire_temp || (live.tire_alert && live.tire_alert.tire_temp))) || {};
+    }
+    function fmtTireTemp(c) {
+      const n = Number(c);
+      if (!isFinite(n)) return "";
+      return fmtTrim(n, 1) + "°C";
+    }
+    function fmtTireMeasuredWhen(ts) {
+      if (!ts) return "";
+      const when = new Date(ts);
+      if (isNaN(when.getTime())) return "";
+      const day = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit"
+      });
+      const clock = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false
+      }).format(when);
+      const today = day.format(new Date());
+      const yesterday = day.format(new Date(Date.now() - 86400000));
+      const key = day.format(when);
+      if (key === today) return "오늘 " + clock;
+      if (key === yesterday) return "어제 " + clock;
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: "Asia/Seoul", month: "numeric", day: "numeric"
+      }).formatToParts(when);
+      const get = (t) => (parts.find(p => p.type === t) || {}).value || "";
+      return Number(get("month")) + "/" + Number(get("day")) + " " + clock;
+    }
+    function fmtEstimatedNow(bar) {
+      const n = Number(bar);
+      if (!isFinite(n)) return "";
+      if (pressureUnit === "bar") return fmtTrim(n, 2);
+      return fmtTrim(n * PSI_PER_BAR, 1);
+    }
+    function paintTireTemp(live) {
+      const temp = tireTempInfo(live);
+      const active = !!temp.active;
+      const estimated = temp.estimated_bar || {};
+      ["fl", "fr", "rl", "rr"].forEach(wheel => {
+        const el = document.getElementById("e-" + wheel);
+        if (!el) return;
+        const text = active ? fmtEstimatedNow(estimated[wheel]) : "";
+        if (!active || !text) {
+          el.hidden = true;
+          el.textContent = "";
+          return;
+        }
+        el.textContent = "현재 약 " + text;
+        el.hidden = false;
+      });
+      const meta = document.getElementById("tire-meta");
+      if (!meta) return;
+      if (!active) {
+        meta.hidden = true;
+        meta.textContent = "";
+        return;
+      }
+      const when = fmtTireMeasuredWhen(temp.measured_ts);
+      const measured = fmtTireTemp(temp.measured_temp_c);
+      const current = fmtTireTemp(temp.current_temp_c);
+      if (!when || !measured || !current) {
+        meta.hidden = true;
+        meta.textContent = "";
+        return;
+      }
+      meta.textContent = "측정 " + when + " (" + measured + ") · 현재 " + current + " 기준 예상";
+      meta.hidden = false;
+    }
     function paintTireAlert(live) {
       const alert = (live && live.tire_alert) || {};
+      const temp = tireTempInfo(live);
       const note = document.getElementById("tire-note");
       const names = { fl: "앞 좌측", fr: "앞 우측", rl: "뒤 좌측", rr: "뒤 우측" };
       const shown = {};
       ["fl", "fr", "rl", "rr"].forEach(wheel => {
-        const raw = signalValue(live, { fl: "TpmsPressureFl", fr: "TpmsPressureFr", rl: "TpmsPressureRl", rr: "TpmsPressureRr" }[wheel]);
+        let raw = null;
+        if (temp.active && temp.estimated_bar && temp.estimated_bar[wheel] != null) {
+          raw = temp.estimated_bar[wheel];
+        } else {
+          raw = signalValue(live, { fl: "TpmsPressureFl", fr: "TpmsPressureFr", rl: "TpmsPressureRl", rr: "TpmsPressureRr" }[wheel]);
+        }
         const n = Number(raw);
         if (raw == null || !isFinite(n)) return;
         shown[wheel] = Number((n * PSI_PER_BAR).toFixed(1));
