@@ -109,10 +109,10 @@ def _parked_kwh(conn: sqlite3.Connection, vid: str, where: str | None, params: l
 
 def trips_summary(conn: sqlite3.Connection, vid: str, date_from: str | None = None, date_to: str | None = None,
                   recent: int | None = None) -> dict[str, Any]:
-    """횟수, km, 운전 시간, 전비, 쓴 전력, 회생. 전비는 kWh가 있는 0.1 km 이상 주행만.
+    """횟수, km, 운전 시간, 전비, 사용량, 회생. 전비는 kWh가 있는 0.1 km 이상 주행만.
 
     회생 비율은 회생과 누적 사용량 증가가 둘 다 있는 주행만 더해서 나눈다.
-    쓴 전력과 전비는 순 사용량이다. 주차 중 소모는 여기 두지 않는다.
+    사용량과 전비는 순 사용량이다. 주차 중 소모는 여기 두지 않는다.
     """
     if recent:
         starts = _recent_trip_starts(conn, vid, recent)
@@ -304,13 +304,47 @@ def _kind3(row: Any) -> str:
     return "AC"
 
 
+def _utc_ts(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    s = ts[:-1] + "+00:00" if str(ts).endswith("Z") else str(ts)
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _charge_active_seconds(row: sqlite3.Row) -> float | None:
+    """Charging seconds with pauses taken out. Matches charge detail: active_s when
+    it is stored and above zero, otherwise the plugged-in span from start to end."""
+    keys = row.keys()
+    if "active_s" in keys and row["active_s"] not in (None, ""):
+        try:
+            active = float(row["active_s"])
+        except (TypeError, ValueError):
+            active = None
+        else:
+            if active > 0:
+                return active
+    start = _utc_ts(row["start_ts"] if "start_ts" in keys else None)
+    end = _utc_ts(row["end_ts"] if "end_ts" in keys else None)
+    if start is None or end is None:
+        return None
+    secs = (end - start).total_seconds()
+    return secs if secs > 0 else None
+
+
 def charges_summary(conn: sqlite3.Connection, vid: str, date_from: str | None = None,
                     date_to: str | None = None, recent: int | None = None) -> dict[str, Any]:
-    """횟수, 비용, 평균 단가, 충전효율. 방식별 kWh는 by_kind에만 두고 주차 중 소모는 여기 두지 않는다.
+    """횟수, 충전량, 충전 시간, 비용, 평균 단가, 충전효율. 방식별 kWh는 by_kind에만 두고 주차 중 소모는 여기 두지 않는다.
 
-    평균 단가는 결제액(total_krw, 0원 포함)과 청구 kWh가 둘 다 있는 충전만
-    sum(결제액 + 할인) / sum(청구 kWh). 건별 단가와 같다. 금액이 비면 뺀다.
-    충전효율은 charger_kwh·battery_kwh·loss_kwh가 모두 있는 충전만
+    충전량은 충전 기록의 kwh_added 합이다. 충전 시간은 멈춘 구간을 뺀 active_s 합이고,
+    그 값이 없으면 시작·종료 사이 시간을 쓴다. 평균 단가는 결제액(total_krw, 0원 포함)과
+    청구 kWh가 둘 다 있는 충전만 sum(결제액 + 할인) / sum(청구 kWh). 건별 단가와 같다.
+    금액이 비면 뺀다. 충전효율은 charger_kwh·battery_kwh·loss_kwh가 모두 있는 충전만
     sum(battery_kwh) / sum(충전기가 보낸 양). 보낸 양은 청구 kWh, 없으면 차가 받은 양
     에 과거 청구 비율을 곱한 값이다. loss_pct(sum(loss_kwh) / sum(charger_kwh))는
     그대로 둔다. kwh_added만 있는 충전은 분모에 넣지 않는다.
@@ -326,6 +360,8 @@ def charges_summary(conn: sqlite3.Connection, vid: str, date_from: str | None = 
     pay_n = 0
     loss_kwh = loss_base = battery_sum = eff_base = 0.0
     loss_n = 0
+    active_s = 0.0
+    active_n = 0
     from web.tariff import _ratios, charger_sent, unit_price
     ratios = _ratios(conn, vid)
     metas: dict[str, dict[str, Any]] = {}
@@ -376,6 +412,10 @@ def charges_summary(conn: sqlite3.Connection, vid: str, date_from: str | None = 
             charge = {k: r[k] for k in keys}
             sent, _estimated = charger_sent(charge, meta, ratios)
             eff_base += float(sent) if sent else float(charger)
+        secs = _charge_active_seconds(r)
+        if secs is not None:
+            active_s += secs
+            active_n += 1
     for v in out.values():
         v["kwh"] = round(v["kwh"], 2)
     span = (date_from, date_to)
@@ -392,6 +432,7 @@ def charges_summary(conn: sqlite3.Connection, vid: str, date_from: str | None = 
         "charge_count": len(rows),
         "kwh_ac": out["AC"]["kwh"], "kwh_dc": round(out["DC"]["kwh"] + out["SC"]["kwh"], 2),
         "kwh": round(sum(v["kwh"] for v in out.values()), 2),
+        "charge_minutes": round(active_s / 60.0, 1) if active_n else 0.0,
         "by_kind": out,
         "cost_krw": round(cost) if rows and len(rows) > no_cost else None,
         "cost_estimated_krw": round(est),

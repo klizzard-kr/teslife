@@ -350,7 +350,7 @@ def check_trip_end(conn, vid, ev, now, sender, tire_alert_bar: float = 2.6) -> N
         hours, mins = divmod(whole, 60)
         detail.append("시간|" + (f"{hours}시간 {mins}분" if hours else f"{mins}분"))
     if row["kwh"] is not None:
-        detail.append(f"쓴 전력|{approx}{format_number(float(row['kwh']), 2)} kWh")
+        detail.append(f"사용량|{approx}{format_number(float(row['kwh']), 2)} kWh")
     if row["km_per_kwh"] is not None:
         detail.append(f"전비|{approx}{format_number(float(row['km_per_kwh']), 1)} km/kWh")
     soc = _as_float(ev.at("BatteryLevel", end))
