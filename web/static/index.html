@@ -2210,7 +2210,7 @@
   </div>
 
   <script src="/static/i18n.js?v=15"></script>
-  <script src="/static/naver-map.js?v=6"></script>
+  <script src="/static/naver-map.js?v=7"></script>
   <script>
     function mapLib() {
       const lib = window.__teslifeMapLib || window.L;
@@ -5525,11 +5525,37 @@
     function tripTitle(t) {
       return fmtSeoul(t.start_ts) + "–" + fmtHm(t.end_ts) + (t.km != null ? " · " + fmtTripDistance(t.km) : "");
     }
+    function tripRouteZ(i, picked) {
+      const n = tripRoutes.length;
+      if (picked && tripRoutes[i] && tripRoutes[i].start_ts === picked) return n + 1;
+      return n - i;  // newest (index 0) stays above older trips
+    }
     function routeStyle(i, picked) {
       const color = routePalette()[i % routePalette().length];
-      if (!picked) return { color: color, weight: 4, opacity: 0.9 };
-      if (tripRoutes[i] && tripRoutes[i].start_ts === picked) return { color: color, weight: 6, opacity: 1 };
-      return { color: color, weight: 4, opacity: 0, interactive: false };
+      const zIndex = tripRouteZ(i, picked);
+      if (!picked) return { color: color, weight: 4, opacity: 0.9, zIndex: zIndex };
+      if (tripRoutes[i] && tripRoutes[i].start_ts === picked) return { color: color, weight: 6, opacity: 1, zIndex: zIndex };
+      return { color: color, weight: 4, opacity: 0, interactive: false, zIndex: zIndex };
+    }
+    function restackTripRoutes() {
+      // Leaflet stacks paths by draw order. Raise oldest first so the newest ends on top.
+      // Naver uses zIndex; bringToFront sets 1000, so the base zIndex is written back after.
+      for (let i = tripRoutes.length - 1; i >= 0; i--) {
+        const z = tripRouteZ(i, pickedTrip);
+        tripRoutes[i].lines.forEach(l => {
+          if (l.bringToFront) l.bringToFront();
+          l.setStyle({ zIndex: z });
+        });
+      }
+      if (!pickedTrip) return;
+      tripRoutes.forEach((r, i) => {
+        if (r.start_ts !== pickedTrip) return;
+        const z = tripRouteZ(i, pickedTrip);
+        r.lines.forEach(l => {
+          if (l.bringToFront) l.bringToFront();
+          l.setStyle({ zIndex: z });
+        });
+      });
     }
     let pickedEvents = null;
     function syncMapTools() {
@@ -5813,12 +5839,9 @@
       const arrowLines = [];
       let arrowStyle = route ? routeStyle(Math.max(index, 0), pickedTrip) : null;
       tripRoutes.forEach((r, i) => {
-        const on = route && r.start_ts === route.start_ts;
-        r.lines.forEach(l => {
-          l.setStyle(routeStyle(i, pickedTrip));
-          if (on) l.bringToFront();
-        });
+        r.lines.forEach(l => l.setStyle(routeStyle(i, pickedTrip)));
       });
+      restackTripRoutes();
       let replaced = false;
       tripPieces = [];
       const mode = pickedTrip ? mapPrefs.mode : "basic";
@@ -5840,7 +5863,8 @@
             } else if (piece.k === "R") {
               dash = "6 6";
             }
-            const style = { color: color, weight: base.weight || 6, opacity: 1, dashArray: dash, lineJoin: "round", lineCap: "round" };
+            const topZ = tripRoutes.length + 2;
+            const style = { color: color, weight: base.weight || 6, opacity: 1, dashArray: dash, lineJoin: "round", lineCap: "round", zIndex: topZ };
             const line = mapLib().polyline(latlngs, style).addTo(modeLayer);
             line._baseStyle = style;
             const popup = piecePopup(piece, mode);
@@ -5848,7 +5872,7 @@
             tripPieces.push(rec);
             const hit = mapLib().polyline(latlngs, {
               color: color, weight: 24, opacity: 0, interactive: true,
-              lineJoin: "round", lineCap: "round"
+              lineJoin: "round", lineCap: "round", zIndex: topZ
             }).addTo(modeLayer);
             const onSeg = ev => {
               if (mapLib().DomEvent) mapLib().DomEvent.stopPropagation(ev);

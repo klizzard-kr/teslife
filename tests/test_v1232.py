@@ -209,7 +209,7 @@ class SourceTests(unittest.TestCase):
         self.assertIn("\n## v1.23.2\n", CHANGELOG)
 
     def test_sdk_shapes_only(self) -> None:
-        self.assertIn('<script src="/static/naver-map.js?v=6"></script>', HTML)
+        self.assertIn('<script src="/static/naver-map.js?v=7"></script>', HTML)
         block = _between(NAVER, "    // Road levels for long periods:", "    function create(")
         self.assertIn("new maps.Polygon({", block)
         self.assertNotIn("OverlayView", block)       # no hand-made overlay any more
