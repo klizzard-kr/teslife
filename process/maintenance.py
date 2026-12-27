@@ -325,6 +325,14 @@ def _vs_rec(settings: dict, w: str, bar: Any) -> str:
 TIRE_LOW_FRESH = timedelta(hours=48)
 
 
+def _temp_text(value: Any) -> str:
+    v = _as_float(value)
+    if v is None:
+        return ""
+    text = format_number(v, 1)
+    return text + "°C"
+
+
 def check_tire_low(conn: sqlite3.Connection, vid: str, ev: Any, now: datetime, sender) -> None:
     """Latest COLD reading (parked ≥ 3 h before a drive, Tesla's 'cold' rule).
 
@@ -332,19 +340,42 @@ def check_tire_low(conn: sqlite3.Connection, vid: str, ev: Any, now: datetime, s
     The comparison is in psi. Warm values never count. The 42 psi label is not
     the warning line. One alert per low episode; a newly low wheel alerts again;
     all back at 39.0 or above clears quietly.
+
+    Parked, when the current temperature is at least 3 °C away from the actual
+    measurement, the same 39 psi line uses the current-temperature estimate of
+    the displayed pressures. Vehicle TPMS hardware warnings are unchanged.
     """
-    from ledger.tires import LOW_PSI, low_wheels
-    try:
-        row = conn.execute(
-            "SELECT ts, fl, fr, rl, rr, outside_temp FROM tire_readings "
-            "WHERE vehicle_id = ? AND phase = 'cold' ORDER BY ts DESC LIMIT 1", (vid,)).fetchone()
-    except sqlite3.OperationalError:
-        return
-    if row is None or now - parse_ts(row[0]) > TIRE_LOW_FRESH:
-        return
+    from ledger.tires import LOW_PSI, displayed_psi, low_wheels, recommended_for
+    from process.alerts import low_pressure_eval
+
     settings = _tire_settings(conn, vid)
-    reading = dict(zip(WHEELS, row[1:5]))
-    low = low_wheels(reading, settings)
+    judged = low_pressure_eval(conn, vid)
+    temp = judged.get("tire_temp") or {}
+    if temp.get("active") and judged.get("displayed"):
+        low_names = list(judged.get("low") or [])
+        low = []
+        for w in low_names:
+            v = (judged.get("pressures") or {}).get(w)
+            if not isinstance(v, (int, float)):
+                continue
+            low.append((w, float(v), recommended_for(settings, w) - float(v)))
+        reading_ts = temp.get("measured_ts")
+        outside = temp.get("current_temp_c")
+        estimated = True
+    else:
+        try:
+            row = conn.execute(
+                "SELECT ts, fl, fr, rl, rr, outside_temp FROM tire_readings "
+                "WHERE vehicle_id = ? AND phase = 'cold' ORDER BY ts DESC LIMIT 1", (vid,)).fetchone()
+        except sqlite3.OperationalError:
+            return
+        if row is None or now - parse_ts(row[0]) > TIRE_LOW_FRESH:
+            return
+        reading = dict(zip(WHEELS, row[1:5]))
+        low = low_wheels(reading, settings)
+        reading_ts = row[0]
+        outside = row[5]
+        estimated = False
     state = "low:" + ",".join(w for w, _v, _b in low) if low else "ok"
     prev = _get(conn, vid, "tire_low")
     if prev == state:
@@ -356,10 +387,30 @@ def check_tire_low(conn: sqlite3.Connection, vid: str, ev: Any, now: datetime, s
     line = format_number(LOW_PSI, 1) + " psi"
     names = ", ".join(WHEEL_KO[w] for w, _v, _b in low)
     bits = [f"{names}이 {line}보다 낮아요"]
+    if estimated:
+        measured_t = _temp_text(temp.get("measured_temp_c"))
+        current_t = _temp_text(temp.get("current_temp_c"))
+        est_bits = []
+        for w, v, _b in low:
+            est_bits.append(f"{WHEEL_KO[w]} 약 {format_number(displayed_psi(v), 1)} psi")
+        extra = []
+        if measured_t and current_t:
+            extra.append(f"측정 {measured_t}, 현재 {current_t} 기준")
+        if est_bits:
+            extra.append("예상 " + ", ".join(est_bits))
+        if extra:
+            bits.append(" · ".join(extra))
     msg = "공기압이 낮아요 · " + ", ".join(bits)
     data = {"recommended_bar": settings["recommended"],
-            "reading_ts": row[0], "outside_temp": row[5],
+            "reading_ts": reading_ts, "outside_temp": outside,
             "low": [{"wheel": w, "bar": round(v, 3), "below_bar": round(b, 3)} for w, v, b in low]}
+    if estimated:
+        data["basis"] = "estimated"
+        data["measured_temp_c"] = temp.get("measured_temp_c")
+        data["current_temp_c"] = temp.get("current_temp_c")
+        data["estimated_psi"] = {
+            w: round(displayed_psi(v), 1) for w, v, _b in low
+        }
     _emit(conn, vid, "tire_low", state, msg, data, now, sender)
 
 

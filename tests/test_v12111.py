@@ -41,7 +41,7 @@ class VersionTests(unittest.TestCase):
         self.assertIn("화면의 제품 버전은 `v1.24.10`", DESIGN)
         self.assertIn("## v1.21.11", CHANGELOG)
         self.assertIn('{ version: "1.21.11"', HTML)
-        self.assertIn("/static/i18n.js?v=15", HTML)
+        self.assertIn("/static/i18n.js?v=16", HTML)
 
 
 class SpeedBandTests(unittest.TestCase):

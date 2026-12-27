@@ -141,6 +141,7 @@
     "보기": "Show",
     "최근": "Recent",
     "오늘": "Today",
+    "어제": "Yesterday",
     "7일": "7 days",
     "이번 달": "This month",
     "올해": "This year",
@@ -704,6 +705,10 @@
   function applyPatterns(s) {
     var out = s;
     out = out.replace(/^모든 탭의 알림 (\d+)개를 지울까요\?$/, "Delete $1 notices from all tabs?");
+    out = out.replace(/^현재 약 (.+)$/, "Now ~$1");
+    out = out.replace(/(^|[\s])오늘 /g, "$1Today ");
+    out = out.replace(/(^|[\s])어제 /g, "$1Yesterday ");
+    out = out.replace(/^측정 (.+) \(([^)]+)\) · 현재 (.+) 기준 예상$/, "Measured $1 ($2) · est. at $3");
     out = out.replace(/집에서 (\d+(?:\.\d+)?)km/g, "$1 km from home");
     out = out.replace(/^(.+) \(집\)$/g, "$1 (Home)");
     out = out.replace(/오후 (\d{1,2}:\d{2})/g, "$1 PM");

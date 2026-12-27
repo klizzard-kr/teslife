@@ -1630,6 +1630,35 @@ def check_sentry_alarm(conn, vid, ev, now, sender, opener=None) -> None:
     send_pending_sentry_alarms(conn, vid, now, sender)
 
 
+def low_pressure_eval(conn, vid, trip_in_progress: bool | None = None) -> dict[str, Any]:
+    """39 psi line for the latest displayed pressures.
+
+    Parked, with both temperatures usable and at least 3 °C apart, the line uses
+    the current-temperature estimate. Vehicle TPMS hardware warnings and the
+    slow-leak check stay on their own paths.
+    """
+    from ledger.tires import (
+        alert_pressures,
+        displayed_low_wheels,
+        latest_pressures,
+        tire_temp_snapshot,
+    )
+
+    pressures = latest_pressures(conn, vid)
+    temp = tire_temp_snapshot(
+        conn, vid, trip_in_progress=trip_in_progress, pressures=pressures
+    )
+    judged, basis = alert_pressures(pressures, temp)
+    low = displayed_low_wheels(judged) if judged else []
+    return {
+        "low": low,
+        "basis": basis,
+        "pressures": judged,
+        "displayed": pressures,
+        "tire_temp": temp,
+    }
+
+
 def check_tpms_warning(conn, vid, ev, now, sender) -> None:
     hard = ev.latest("TpmsHardWarnings")
     soft = ev.latest("TpmsSoftWarnings")

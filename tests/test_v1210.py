@@ -165,7 +165,7 @@ class TirePressureCarTests(unittest.TestCase):
         self.assertIn(".model-y .tire.is-low { stroke: var(--tire-warn); fill: var(--tire-warn); fill-opacity: 0.28; }", HTML)
         self.assertIn("--tire-warn: #FF6B5E;", HTML)
         self.assertIn("--tire-warn: #D93025;", HTML)
-        self.assertIn(".tire-cell.is-low .tv, .tire-cell.is-low .tw { color: var(--tire-warn); }", HTML)
+        self.assertIn(".tire-cell.is-low .tv, .tire-cell.is-low .tw, .tire-cell.is-low .te { color: var(--tire-warn); }", HTML)
         board = _between(HTML, 'id="home-tires"', 'id="tire-note"')
         self.assertLess(board.index('id="m-fl"'), board.index('id="home-car"'))
         self.assertLess(board.index('id="m-fr"'), board.index('id="home-car"'))
