@@ -155,7 +155,7 @@
 
     function strokeOf(style) {
       style = style || {};
-      return {
+      var stroke = {
         strokeColor: style.color || "#5b9fd6",
         strokeWeight: style.weight || 4,
         strokeOpacity: style.opacity == null ? 0.9 : style.opacity,
@@ -164,6 +164,13 @@
         strokeLineCap: style.lineCap || "round",
         clickable: style.interactive === true || (style.interactive !== false && style.opacity !== 0)
       };
+      if (style.zIndex != null) stroke.zIndex = style.zIndex;
+      return stroke;
+    }
+
+    function applyStroke(raw, style) {
+      raw.setOptions(strokeOf(style));
+      if (style && style.zIndex != null && raw.setZIndex) raw.setZIndex(style.zIndex);
     }
 
     function polyline(latlngs, style) {
@@ -171,9 +178,10 @@
       var raw = new maps.Polyline(Object.assign({ path: path }, strokeOf(style || {})));
       var line = new Overlay("line", raw);
       line._style = Object.assign({}, style || {});
+      if (line._style.zIndex != null && raw.setZIndex) raw.setZIndex(line._style.zIndex);
       line.setStyle = function (next) {
         Object.assign(line._style, next || {});
-        raw.setOptions(strokeOf(line._style));
+        applyStroke(raw, line._style);
         return line;
       };
       return line;

@@ -26,7 +26,7 @@ class VersionTests(unittest.TestCase):
         self.assertIn("화면의 제품 버전은 `v1.24.10`", DESIGN)
         self.assertIn("## v1.21.12", CHANGELOG)
         self.assertIn('{ version: "1.21.12"', HTML)
-        self.assertIn("/static/naver-map.js?v=6", HTML)
+        self.assertIn("/static/naver-map.js?v=7", HTML)
 
 
 class LegendStyleTests(unittest.TestCase):
