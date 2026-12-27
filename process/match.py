@@ -14,8 +14,9 @@ The matcher is chosen with TESLIFE_ROUTE_MATCH and the server with TESLIFE_OSRM_
   CHUNK points that overlap by OVERLAP points, with gaps=ignore and steps, so every leg
   between two kept points has its own road path. Each leg is taken from the chunk whose core
   owns it, and a leg is drawn on the road only if the road distance could be driven in the
-  time between the two points (GPS gaps, e.g. underpasses, are checked the same way);
-  otherwise just that leg stays a straight line. The first and last legs are judged more
+  time between the two points (GPS gaps, e.g. underpasses, are checked the same way) and
+  the road path is not an unrealistic detour of that gap; otherwise just that leg stays a
+  straight line. The first and last legs are judged more
   strictly (END_MAX_M, ) and the line is joined to the raw first/last point. If OSRM is down, the trip keeps its raw
   points and is retried later (backoff, many attempts).
 * "osrm": the public demo server (router.project-osrm.org). Light use only, and since 2026
@@ -58,7 +59,8 @@ V_ABS_MAX = 50.0          # m/s (180 km/h): no leg may need more than this
 V_MARGIN = 1.3            # reported speed x this (+ V_SLACK) is the most a leg may need
 V_SLACK = 5.0             # m/s
 D_SLACK = 150.0           # m, GPS error and turns
-DETOUR_MAX = 2.5          # a leg's road path may be at most this x the straight distance (+450 m)
+DETOUR_MAX = 2.5          # longer legs: road path at most this x the straight GPS gap
+DETOUR_EXTRA_M = 100.0    # short legs: road may exceed the straight gap by at most this
 # Trip ends: the first and the last leg start/end where the car parked, often off the road
 # network (underground garage), so they are judged more strictly. A first/last leg follows the road
 # only when the snapped end is within END_MAX_M of the raw GPS point and its road path is at most
@@ -238,7 +240,7 @@ class LocalOsrmMatcher:
             if leg is not None:
                 j, coords, road_m = leg
                 ok = (len(coords) >= 2 and road_m <= _allowed_m(kept[i], kept[j], speed_max)
-                      and road_m <= DETOUR_MAX * _dist(kept[i], kept[j]) + D_SLACK * 3)
+                      and _detour_ok(road_m, _dist(kept[i], kept[j])))
                 if ok and (i == 0 or j == n - 1):
                     ok = _end_leg_ok(kept, i, j, coords, road_m)
             if not ok:
@@ -268,6 +270,16 @@ class LocalOsrmMatcher:
         self.last_info = {"points": len(points), "dropped": len(dropped), "straight_legs": straight_legs,
                           "chunks": len(local_chunks(n)) if n else 0}
         return {"segments": segs, "matched_ratio": min(1.0, ratio), "info": self.last_info}
+
+
+def _detour_ok(road_m: float, straight_m: float) -> bool:
+    """True when a matched road path is a plausible replacement for the GPS gap.
+
+    A short hop may exceed the straight distance by at most DETOUR_EXTRA_M; a longer
+    hop may be at most DETOUR_MAX times as long. The old +450 m slack let a ~20 m
+    gap accept a hundreds-of-metres detour onto a road the car never used.
+    """
+    return road_m <= max(straight_m + DETOUR_EXTRA_M, DETOUR_MAX * straight_m)
 
 
 def _end_leg_ok(kept: list[Point], i: int, j: int, coords: list[list[float]], road_m: float) -> bool:
