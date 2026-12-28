@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 PSI_PER_BAR = 14.5038
@@ -29,6 +30,8 @@ WHEEL_SIGNALS = {
     "rr": "TpmsPressureRr",
 }
 PRESSURE_EPS = 1e-6
+DRIVE_GEARS = ("D", "R", "N")
+PARK_MERGE = timedelta(minutes=3)  # same brief-stop window as process
 
 
 def get_tire_settings(conn: sqlite3.Connection | None = None, vid: str | None = None) -> dict[str, Any]:
@@ -333,6 +336,149 @@ def car_parked(conn: sqlite3.Connection, vehicle_id: str) -> bool:
     if not hit or hit[1] is None:
         return True
     return hit[1] == "P"
+
+
+def _parse_ts(ts: str) -> datetime:
+    from process import parse_ts
+
+    return parse_ts(ts)
+
+
+def _signal_series(
+    conn: sqlite3.Connection, vehicle_id: str, name: str
+) -> list[tuple[datetime, Any]]:
+    try:
+        rows = conn.execute(
+            "SELECT ts, value FROM signals WHERE vehicle_id = ? AND name = ? ORDER BY ts",
+            (vehicle_id, name),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    out: list[tuple[datetime, Any]] = []
+    for ts, raw in rows:
+        try:
+            out.append((_parse_ts(ts), _decode(raw)))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def open_drive_start(
+    conn: sqlite3.Connection,
+    vehicle_id: str,
+    now: datetime | None = None,
+) -> datetime | None:
+    """Start of the current drive, or None while parked.
+
+    Matches Home / `/api/live`: Gear missing or `P` is parked. A return to
+    D/R/N within PARK_MERGE keeps the same trip start, same as process.
+    """
+    if car_parked(conn, vehicle_id):
+        return None
+    gears = [
+        (ts, value)
+        for ts, value in _signal_series(conn, vehicle_id, "Gear")
+        if value in ("P",) + DRIVE_GEARS
+    ]
+    if not gears:
+        return None
+    trip_start: datetime | None = None
+    park_at: datetime | None = None
+    prev: Any | None = None
+    for ts, gear in gears:
+        if gear == "P":
+            if prev != "P" and trip_start is not None:
+                park_at = ts
+            prev = gear
+            continue
+        if trip_start is None:
+            trip_start = ts
+        elif park_at is not None:
+            if ts - park_at > PARK_MERGE:
+                trip_start = ts
+            park_at = None
+        prev = gear
+    if trip_start is None:
+        return None
+    if park_at is None:
+        return trip_start
+    now = now or datetime.now(timezone.utc)
+    if now - park_at <= PARK_MERGE:
+        return trip_start
+    return None
+
+
+def _wheel_samples(
+    conn: sqlite3.Connection, vehicle_id: str, name: str
+) -> list[tuple[datetime, float]]:
+    samples: list[tuple[datetime, float]] = []
+    for ts, raw in _signal_series(conn, vehicle_id, name):
+        bar = _as_float(raw)
+        if bar is not None:
+            samples.append((ts, bar))
+    return samples
+
+
+def _cached_at_start(
+    samples: list[tuple[datetime, float]], start: datetime
+) -> float | None:
+    cached = None
+    for ts, val in samples:
+        if ts <= start:
+            cached = val
+        else:
+            break
+    return cached
+
+
+def four_wheels_fresh_since(
+    conn: sqlite3.Connection,
+    vehicle_id: str,
+    start: datetime,
+    now: datetime | None = None,
+) -> bool:
+    """True when every wheel has a fresh post-start TPMS sample (PR #40).
+
+    Parked-cache echoes in the first wake window do not count. A staggered
+    burst is incomplete until Fl, Fr, Rl, and Rr have each reported.
+    """
+    from process import _fresh_wheel_samples
+
+    end = now or datetime.now(timezone.utc)
+    latest_seen = start
+    wheels: dict[str, list[tuple[datetime, float]]] = {}
+    cached: dict[str, float | None] = {}
+    for wheel, name in WHEEL_SIGNALS.items():
+        samples = _wheel_samples(conn, vehicle_id, name)
+        wheels[wheel] = samples
+        cached[wheel] = _cached_at_start(samples, start)
+        if samples:
+            latest_seen = max(latest_seen, samples[-1][0])
+    if latest_seen > end:
+        end = latest_seen
+    for wheel in WHEEL_KEYS:
+        fresh = _fresh_wheel_samples(wheels[wheel], cached[wheel], start, end)
+        if not fresh:
+            return False
+    return True
+
+
+def driving_tpms_waiting(
+    conn: sqlite3.Connection,
+    vehicle_id: str,
+    now: datetime | None = None,
+    trip_in_progress: bool | None = None,
+) -> bool:
+    """True while driving until all four wheels have fresh post-start TPMS."""
+    driving = (not car_parked(conn, vehicle_id)) if trip_in_progress is None else trip_in_progress
+    if not driving:
+        return False
+    start = open_drive_start(conn, vehicle_id, now)
+    if start is None:
+        # Gear says driving but the walk found no start: keep waiting rather
+        # than judging the parked cache.
+        return True
+    return not four_wheels_fresh_since(conn, vehicle_id, start, now)
 
 
 def _empty_temp_payload() -> dict[str, Any]:

@@ -2956,7 +2956,8 @@
         shown[wheel] = Number((n * PSI_PER_BAR).toFixed(1));
       });
       const lowPsi = Number(alert.threshold_psi) || 39;
-      const low = ["fl", "fr", "rl", "rr"].filter(wheel => shown[wheel] != null && shown[wheel] < lowPsi);
+      const waiting = !!alert.waiting || alert.basis === "waiting";
+      const low = waiting ? [] : ["fl", "fr", "rl", "rr"].filter(wheel => shown[wheel] != null && shown[wheel] < lowPsi);
       if (!note) return;
       document.querySelectorAll("#home-tires [data-wheel]").forEach(el => {
         el.classList.toggle("is-low", low.indexOf(el.getAttribute("data-wheel")) >= 0);

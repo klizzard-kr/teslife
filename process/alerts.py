@@ -1630,24 +1630,42 @@ def check_sentry_alarm(conn, vid, ev, now, sender, opener=None) -> None:
     send_pending_sentry_alarms(conn, vid, now, sender)
 
 
-def low_pressure_eval(conn, vid, trip_in_progress: bool | None = None) -> dict[str, Any]:
+def low_pressure_eval(
+    conn, vid, trip_in_progress: bool | None = None, now: datetime | None = None
+) -> dict[str, Any]:
     """39 psi line for the latest displayed pressures.
 
     Parked, with both temperatures usable and at least 3 °C apart, the line uses
-    the current-temperature estimate. Vehicle TPMS hardware warnings and the
-    slow-leak check stay on their own paths.
+    the current-temperature estimate. While driving, evaluation waits until all
+    four wheels have a fresh post-trip-start TPMS reading. Vehicle TPMS hardware
+    warnings and the slow-leak check stay on their own paths.
     """
     from ledger.tires import (
         alert_pressures,
+        car_parked,
         displayed_low_wheels,
+        driving_tpms_waiting,
         latest_pressures,
         tire_temp_snapshot,
     )
 
     pressures = latest_pressures(conn, vid)
+    driving = (not car_parked(conn, vid)) if trip_in_progress is None else trip_in_progress
     temp = tire_temp_snapshot(
-        conn, vid, trip_in_progress=trip_in_progress, pressures=pressures
+        conn, vid, trip_in_progress=driving, pressures=pressures
     )
+    if driving and driving_tpms_waiting(
+        conn, vid, now=now, trip_in_progress=True
+    ):
+        return {
+            "low": [],
+            "basis": "waiting",
+            "pressures": pressures,
+            "displayed": pressures,
+            "tire_temp": temp,
+            "ready": False,
+            "driving": True,
+        }
     judged, basis = alert_pressures(pressures, temp)
     low = displayed_low_wheels(judged) if judged else []
     return {
@@ -1656,6 +1674,8 @@ def low_pressure_eval(conn, vid, trip_in_progress: bool | None = None) -> dict[s
         "pressures": judged,
         "displayed": pressures,
         "tire_temp": temp,
+        "ready": True,
+        "driving": driving,
     }
 
 
