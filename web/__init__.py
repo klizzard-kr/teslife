@@ -237,7 +237,10 @@ def in_progress_flags(signals: dict[str, dict[str, Any]]) -> tuple[bool, bool]:
 
 
 def live_payload(
-    conn: sqlite3.Connection, vehicle_id: str, tire_alert_bar: float
+    conn: sqlite3.Connection,
+    vehicle_id: str,
+    tire_alert_bar: float,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     signals = latest_signals(conn, vehicle_id)
     signals.pop("Location", None)  # position is shown only as trip routes
@@ -254,7 +257,9 @@ def live_payload(
             (signals.get("DetailedChargeState") or {}).get("value"),
             (signals.get("ChargeState") or {}).get("value"),
         ),
-        "tire_alert": _displayed_tire_alert(conn, vehicle_id, signals, trip, tire_temp),
+        "tire_alert": _displayed_tire_alert(
+            conn, vehicle_id, signals, trip, tire_temp, now=now
+        ),
         "tire_temp": tire_temp,
     }
 
@@ -290,27 +295,32 @@ def _displayed_tire_alert(
     signals: dict[str, dict[str, Any]],
     trip_in_progress: bool = False,
     tire_temp: dict[str, Any] | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Home warning from the psi the tiles imply, not a colder stored reading.
 
     When parked with a >= 3 °C shift since the pressures were actually measured,
-    the 39 psi line uses the current-temperature estimate.
+    the 39 psi line uses the current-temperature estimate. During a drive the
+    same line follows process.alerts.low_pressure_eval so live status matches
+    tire_low.
     """
-    from ledger.tires import alert_pressures, displayed_low_wheels, get_tire_settings
+    from ledger.tires import get_tire_settings
+    from process.alerts import low_pressure_eval
 
     settings = get_tire_settings()
-    pressures = _live_pressures(signals)
     temp = tire_temp if tire_temp is not None else _tire_temp_payload(
         conn, vehicle_id, signals, trip_in_progress
     )
-    judged, basis = alert_pressures(pressures, temp)
-    low = displayed_low_wheels(judged, settings)
+    judged = low_pressure_eval(
+        conn, vehicle_id, trip_in_progress=trip_in_progress, now=now
+    )
+    low = list(judged.get("low") or [])
     return {
         "alert": bool(low),
         "wheels": low,
         "threshold_psi": settings["low_psi"],
         "recommended_psi": settings["recommended_psi"],
-        "basis": basis,
+        "basis": judged.get("basis") or "displayed",
         "tire_temp": temp,
     }
 

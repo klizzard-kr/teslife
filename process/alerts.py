@@ -1630,24 +1630,48 @@ def check_sentry_alarm(conn, vid, ev, now, sender, opener=None) -> None:
     send_pending_sentry_alarms(conn, vid, now, sender)
 
 
-def low_pressure_eval(conn, vid, trip_in_progress: bool | None = None) -> dict[str, Any]:
+def low_pressure_eval(
+    conn, vid, trip_in_progress: bool | None = None, now: datetime | None = None
+) -> dict[str, Any]:
     """39 psi line for the latest displayed pressures.
 
     Parked, with both temperatures usable and at least 3 °C apart, the line uses
-    the current-temperature estimate. Vehicle TPMS hardware warnings and the
-    slow-leak check stay on their own paths.
+    the current-temperature estimate. Driving uses fresh in-trip TPMS, holds
+    stale pre-trip cache until the safety fallbacks, and keeps the same 39 psi
+    line. Vehicle TPMS hardware warnings and the slow-leak check stay on their
+    own paths.
     """
     from ledger.tires import (
         alert_pressures,
+        car_parked,
         displayed_low_wheels,
+        driving_low_pressure_eval,
         latest_pressures,
         tire_temp_snapshot,
     )
 
     pressures = latest_pressures(conn, vid)
+    driving = trip_in_progress if trip_in_progress is not None else (not car_parked(conn, vid))
     temp = tire_temp_snapshot(
-        conn, vid, trip_in_progress=trip_in_progress, pressures=pressures
+        conn, vid, trip_in_progress=driving, pressures=pressures
     )
+    if driving:
+        judged = driving_low_pressure_eval(
+            conn, vid, now=now, pressures=pressures
+        )
+        return {
+            "low": list(judged.get("low") or []),
+            "basis": judged.get("basis") or "displayed",
+            "pressures": judged.get("pressures") or {},
+            "displayed": pressures,
+            "tire_temp": temp,
+            "driving": True,
+            "estimated_wheels": list(judged.get("estimated_wheels") or []),
+            "fresh_wheels": list(judged.get("fresh_wheels") or []),
+            "measured_temp_c": judged.get("measured_temp_c"),
+            "current_temp_c": judged.get("current_temp_c"),
+            "measured_ts": judged.get("measured_ts"),
+        }
     judged, basis = alert_pressures(pressures, temp)
     low = displayed_low_wheels(judged) if judged else []
     return {
@@ -1656,6 +1680,7 @@ def low_pressure_eval(conn, vid, trip_in_progress: bool | None = None) -> dict[s
         "pressures": judged,
         "displayed": pressures,
         "tire_temp": temp,
+        "driving": False,
     }
 
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 PSI_PER_BAR = 14.5038
@@ -22,6 +23,13 @@ ATM_BAR = 1.01325          # standard atmosphere, used as absolute pressure in t
 TEMP_DELTA_C = 3.0         # apply the estimate only when |current - measured| is at least this
 TEMP_MIN_C = -200.0        # readings at or below this are treated as missing
 WHEEL_KEYS = ("fl", "fr", "rl", "rr")
+DRIVE_GEARS = ("D", "R", "N")
+# Same wake-echo window process uses for trip tire_before / tire_after.
+TIRE_WAKE_WINDOW = timedelta(seconds=60)
+# After the first fresh in-trip wheel, wait this long for the rest before judging stale cache.
+TIRE_PARTIAL_WAIT = timedelta(seconds=180)
+# If no wheel reports a fresh in-trip value, judge the cache after this long from trip start.
+TIRE_TOTAL_WAIT = timedelta(seconds=1800)
 WHEEL_SIGNALS = {
     "fl": "TpmsPressureFl",
     "fr": "TpmsPressureFr",
@@ -387,3 +395,267 @@ def alert_pressures(
     if temp and temp.get("active") and isinstance(temp.get("estimated_bar"), dict):
         return temp["estimated_bar"], "estimated"
     return displayed, "displayed"
+
+
+def _parse_iso(ts: Any) -> datetime | None:
+    if not isinstance(ts, str) or not ts:
+        return None
+    text = ts[:-1] + "+00:00" if ts.endswith("Z") else ts
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _aware(now: datetime | None) -> datetime:
+    if now is None:
+        return datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        return now.replace(tzinfo=timezone.utc)
+    return now
+
+
+def _signal_rows(
+    conn: sqlite3.Connection, vehicle_id: str, name: str
+) -> list[tuple[str, Any, str]]:
+    try:
+        rows = conn.execute(
+            "SELECT ts, value FROM signals WHERE vehicle_id = ? AND name = ? ORDER BY ts",
+            (vehicle_id, name),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    out: list[tuple[str, Any, str]] = []
+    for ts, raw in rows:
+        stored = raw if isinstance(raw, str) else json.dumps(raw, separators=(",", ":"))
+        out.append((ts, _decode(raw), stored))
+    return out
+
+
+def current_drive_start(conn: sqlite3.Connection, vehicle_id: str) -> datetime | None:
+    """Start of the current drive: first D/R/N after the latest P. None while parked."""
+    latest = _latest_signal(conn, vehicle_id, "Gear")
+    if not latest or latest[1] not in DRIVE_GEARS:
+        return None
+    last_park: str | None = None
+    start: datetime | None = None
+    for ts, value, _raw in _signal_rows(conn, vehicle_id, "Gear"):
+        if value == "P":
+            last_park = ts
+            start = None
+            continue
+        if value in DRIVE_GEARS and start is None and (last_park is None or ts > last_park):
+            start = _parse_iso(ts)
+    return start
+
+
+def fresh_wheel_samples(
+    samples: list[tuple[datetime, float]],
+    cached: float | None,
+    start: datetime,
+    now: datetime,
+) -> list[tuple[datetime, float]]:
+    """Post-start samples for one wheel, without a leading wake-up echo.
+
+    Same rule as trip tire_before / tire_after: a rebroadcast of the parked
+    cache in the first 60 s is not a fresh measurement.
+    """
+    during = [(ts, val) for ts, val in samples if start < ts <= now]
+    if cached is None or not during:
+        return during
+    differs = any(val != cached for _ts, val in during)
+    if differs:
+        i = 0
+        while i < len(during) and during[i][1] == cached and during[i][0] <= start + TIRE_WAKE_WINDOW:
+            i += 1
+        return during[i:]
+    if all(ts <= start + TIRE_WAKE_WINDOW for ts, _val in during):
+        return []
+    return during
+
+
+def _wheel_samples(
+    conn: sqlite3.Connection, vehicle_id: str, wheel: str
+) -> list[tuple[datetime, float, str]]:
+    name = WHEEL_SIGNALS[wheel]
+    out: list[tuple[datetime, float, str]] = []
+    for ts, value, raw in _signal_rows(conn, vehicle_id, name):
+        parsed = _parse_iso(ts)
+        bar = _as_float(value)
+        if parsed is None or bar is None:
+            continue
+        out.append((parsed, bar, raw))
+    return out
+
+
+def _cached_at_start(
+    samples: list[tuple[datetime, float, str]], start: datetime
+) -> tuple[float | None, str | None]:
+    cached = None
+    raw = None
+    for ts, bar, stored in samples:
+        if ts <= start:
+            cached = bar
+            raw = stored
+        else:
+            break
+    return cached, raw
+
+
+def _stale_estimate_bar(
+    conn: sqlite3.Connection,
+    vehicle_id: str,
+    wheel: str,
+    measured_bar: float,
+    stored_raw: str | None,
+    current_temp_c: float | None,
+) -> float | None:
+    """Current-temperature estimate of one stale wheel, or None if no relief applies."""
+    name = WHEEL_SIGNALS[wheel]
+    measured_ts = None
+    if stored_raw:
+        measured_ts = _first_ts_of_raw(conn, vehicle_id, name, stored_raw)
+    if measured_ts is None:
+        hit = _latest_signal(conn, vehicle_id, name)
+        if hit:
+            measured_ts = _first_ts_of_raw(conn, vehicle_id, name, hit[2]) or hit[0]
+    measured_temp = outside_temp_at_or_before(conn, vehicle_id, measured_ts) if measured_ts else None
+    t0 = valid_temp_c(measured_temp)
+    t1 = valid_temp_c(current_temp_c)
+    if t0 is None or t1 is None or abs(t1 - t0) < TEMP_DELTA_C:
+        return None
+    return estimate_bar(measured_bar, t0, t1)
+
+
+def driving_low_pressure_eval(
+    conn: sqlite3.Connection,
+    vehicle_id: str,
+    *,
+    now: datetime | None = None,
+    pressures: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """39 psi line while driving, using fresh in-trip TPMS when it has arrived.
+
+    Fresh wheels are judged immediately on the displayed psi. While some but
+    not all wheels have a fresh reading, stale cache is held for up to 180 s
+    even if that cache looks low. With no fresh wheel yet, a stale reading
+    alerts only when it is still low at the current temperature, or after
+    1800 s with no fresh wheel at all.
+    """
+    clock = _aware(now)
+    displayed = pressures if pressures is not None else latest_pressures(conn, vehicle_id)
+    start = current_drive_start(conn, vehicle_id)
+    current_temp = latest_outside_temp(conn, vehicle_id)
+    empty = {
+        "low": displayed_low_wheels(displayed) if displayed else [],
+        "basis": "displayed",
+        "pressures": dict(displayed or {}),
+        "displayed": dict(displayed or {}),
+        "estimated_wheels": [],
+        "fresh_wheels": [],
+        "trip_start": None,
+        "measured_temp_c": None,
+        "current_temp_c": current_temp,
+        "measured_ts": None,
+    }
+    if start is None:
+        return empty
+
+    wheel_state: dict[str, dict[str, Any]] = {}
+    first_fresh: datetime | None = None
+    fresh_wheels: list[str] = []
+    for wheel in WHEEL_KEYS:
+        samples = _wheel_samples(conn, vehicle_id, wheel)
+        cached, cached_raw = _cached_at_start(samples, start)
+        series = [(ts, bar) for ts, bar, _raw in samples]
+        fresh = fresh_wheel_samples(series, cached, start, clock)
+        latest_raw = samples[-1][2] if samples else cached_raw
+        live = displayed.get(wheel)
+        if not isinstance(live, (int, float)) and samples:
+            live = samples[-1][1]
+        wheel_state[wheel] = {
+            "fresh": fresh,
+            "cached": cached,
+            "cached_raw": cached_raw,
+            "latest_raw": latest_raw,
+            "live": live,
+        }
+        if fresh:
+            fresh_wheels.append(wheel)
+            stamp = fresh[0][0]
+            if first_fresh is None or stamp < first_fresh:
+                first_fresh = stamp
+
+    all_fresh = len(fresh_wheels) == len(WHEEL_KEYS)
+    partial_timeout = (
+        first_fresh is not None and clock - first_fresh >= TIRE_PARTIAL_WAIT
+    )
+    total_timeout = (not fresh_wheels) and (clock - start >= TIRE_TOTAL_WAIT)
+
+    judged: dict[str, float] = {}
+    estimated_wheels: list[str] = []
+    low: list[str] = []
+    measured_temp_c = None
+    measured_ts = None
+    for wheel in WHEEL_KEYS:
+        state = wheel_state[wheel]
+        live = state["live"]
+        if not isinstance(live, (int, float)):
+            continue
+        live_bar = float(live)
+        if state["fresh"] or all_fresh:
+            judged[wheel] = live_bar
+            if displayed_psi(live_bar) < LOW_PSI:
+                low.append(wheel)
+            continue
+        stale_bar = state["cached"] if isinstance(state["cached"], (int, float)) else live_bar
+        if partial_timeout or total_timeout:
+            judged[wheel] = float(stale_bar)
+            if displayed_psi(stale_bar) < LOW_PSI:
+                low.append(wheel)
+            continue
+        # Staggered burst: some wheels just updated, the rest usually follow
+        # within seconds. Hold those stale wheels until TIRE_PARTIAL_WAIT.
+        if first_fresh is not None and not all_fresh:
+            judged[wheel] = float(stale_bar)
+            continue
+        estimate = _stale_estimate_bar(
+            conn,
+            vehicle_id,
+            wheel,
+            float(stale_bar),
+            state["cached_raw"] or state["latest_raw"],
+            current_temp,
+        )
+        if estimate is not None:
+            judged[wheel] = estimate
+            estimated_wheels.append(wheel)
+            if measured_ts is None:
+                raw = state["cached_raw"] or state["latest_raw"]
+                if raw:
+                    measured_ts = _first_ts_of_raw(conn, vehicle_id, WHEEL_SIGNALS[wheel], raw)
+                    measured_temp_c = (
+                        outside_temp_at_or_before(conn, vehicle_id, measured_ts) if measured_ts else None
+                    )
+            if displayed_psi(estimate) < LOW_PSI:
+                low.append(wheel)
+        else:
+            judged[wheel] = float(stale_bar)
+            if displayed_psi(stale_bar) < LOW_PSI:
+                low.append(wheel)
+
+    return {
+        "low": low,
+        "basis": "estimated" if estimated_wheels else "displayed",
+        "pressures": judged,
+        "displayed": dict(displayed or {}),
+        "estimated_wheels": estimated_wheels,
+        "fresh_wheels": fresh_wheels,
+        "trip_start": start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "measured_temp_c": measured_temp_c,
+        "current_temp_c": current_temp,
+        "measured_ts": measured_ts,
+    }
