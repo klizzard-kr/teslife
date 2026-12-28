@@ -78,6 +78,11 @@ def scenario() -> list[dict]:
         s.append(sig(T0 + timedelta(hours=2, minutes=50), n, v))
     a, end1 = drive(T0 + timedelta(hours=3), 20, 1000.0, 300.0, 50.0, 80.0, 12.0, 2.0)
     s += a
+    # Fresh in-trip samples: the parked cache above is not tire_before.
+    trip1 = T0 + timedelta(hours=3)
+    for n, v in (("TpmsPressureFl", 2.7), ("TpmsPressureFr", 2.7), ("TpmsPressureRl", 2.65), ("TpmsPressureRr", 2.7)):
+        s.append(sig(trip1 + timedelta(minutes=2), n, v))
+        s.append(sig(trip1 + timedelta(minutes=18), n, v + 0.05))
     # parked in P with camping/HVAC: energy counter rises 0.5 kWh, battery drops 1%
     p1 = end1 + timedelta(minutes=30)
     s += [sig(p1, "LifetimeEnergyUsed", 302.5), sig(p1, "BatteryLevel", 75.0)]
