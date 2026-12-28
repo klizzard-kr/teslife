@@ -139,6 +139,37 @@ class DrivingTireLowTests(DriveDb):
         self.assertFalse(live["tire_alert"]["alert"])
         self.assertEqual(self.alert_at(now), [])
 
+    def test_staggered_same_temp_holds_stale_until_partial_timeout(self) -> None:
+        same = {"fl": 38.5, "fr": 38.5, "rl": 38.5, "rr": 38.5}
+        self.put_wheels(T0, same, gear="P", temp=0.0)
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO tire_readings (vehicle_id, ts, fl, fr, rl, rr, outside_temp, phase) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (VID, format_ts(T0), _bar(38.5), _bar(38.5), _bar(38.5), _bar(38.5), 0.0, "cold"),
+            )
+        start = T0 + timedelta(hours=10)
+        self.start_drive(start, temp=0.0)
+        first = start + timedelta(minutes=23)
+        self.put_wheels(first, {"fr": 40.5, "rr": 40.5})
+        during = first + timedelta(seconds=30)
+        got = self.eval_at(during)
+        live = self.live_at(during)
+        self.assertEqual(sorted(got["fresh_wheels"]), ["fr", "rr"])
+        self.assertEqual(got["low"], [])
+        self.assertFalse(live["tire_alert"]["alert"])
+        self.assertEqual(self.alert_at(during), [])
+        later = first + timedelta(seconds=181)
+        got = self.eval_at(later)
+        live = self.live_at(later)
+        self.assertEqual(sorted(got["low"]), ["fl", "rl"])
+        self.assertTrue(live["tire_alert"]["alert"])
+        self.assertEqual(sorted(live["tire_alert"]["wheels"]), ["fl", "rl"])
+        out = self.alert_at(later)
+        self.assertEqual(len(out), 1)
+        self.assertIn("앞 왼쪽", out[0])
+        self.assertIn("뒤 왼쪽", out[0])
+
     def test_fresh_low_wheel_alerts_before_others_arrive(self) -> None:
         self.park_cold()
         start = T0 + timedelta(hours=10)

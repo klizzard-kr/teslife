@@ -539,10 +539,11 @@ def driving_low_pressure_eval(
 ) -> dict[str, Any]:
     """39 psi line while driving, using fresh in-trip TPMS when it has arrived.
 
-    Fresh wheels are judged immediately on the displayed psi. Stale pre-trip
-    cache is held back until every wheel is fresh, unless the current-temperature
-    estimate is itself low, 180 s have passed since the first fresh wheel, or
-    1800 s have passed since trip start with no fresh wheel at all.
+    Fresh wheels are judged immediately on the displayed psi. While some but
+    not all wheels have a fresh reading, stale cache is held for up to 180 s
+    even if that cache looks low. With no fresh wheel yet, a stale reading
+    alerts only when it is still low at the current temperature, or after
+    1800 s with no fresh wheel at all.
     """
     clock = _aware(now)
     displayed = pressures if pressures is not None else latest_pressures(conn, vehicle_id)
@@ -615,6 +616,11 @@ def driving_low_pressure_eval(
             judged[wheel] = float(stale_bar)
             if displayed_psi(stale_bar) < LOW_PSI:
                 low.append(wheel)
+            continue
+        # Staggered burst: some wheels just updated, the rest usually follow
+        # within seconds. Hold those stale wheels until TIRE_PARTIAL_WAIT.
+        if first_fresh is not None and not all_fresh:
+            judged[wheel] = float(stale_bar)
             continue
         estimate = _stale_estimate_bar(
             conn,
