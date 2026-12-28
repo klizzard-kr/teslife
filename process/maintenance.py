@@ -343,25 +343,45 @@ def check_tire_low(conn: sqlite3.Connection, vid: str, ev: Any, now: datetime, s
 
     Parked, when the current temperature is at least 3 °C away from the actual
     measurement, the same 39 psi line uses the current-temperature estimate of
-    the displayed pressures. Vehicle TPMS hardware warnings are unchanged.
+    the displayed pressures. Driving judges fresh in-trip TPMS immediately and
+    holds stale pre-trip cache until every wheel is fresh or a timeout fallback
+    applies. Vehicle TPMS hardware warnings are unchanged.
     """
     from ledger.tires import LOW_PSI, displayed_psi, low_wheels, recommended_for
     from process.alerts import low_pressure_eval
 
     settings = _tire_settings(conn, vid)
-    judged = low_pressure_eval(conn, vid)
+    judged = low_pressure_eval(conn, vid, now=now)
     temp = judged.get("tire_temp") or {}
-    if temp.get("active") and judged.get("displayed"):
+    driving = bool(judged.get("driving"))
+    if (driving or temp.get("active")) and judged.get("displayed"):
         low_names = list(judged.get("low") or [])
         low = []
+        estimated_wheels = set(judged.get("estimated_wheels") or [])
         for w in low_names:
             v = (judged.get("pressures") or {}).get(w)
             if not isinstance(v, (int, float)):
                 continue
             low.append((w, float(v), recommended_for(settings, w) - float(v)))
-        reading_ts = temp.get("measured_ts")
-        outside = temp.get("current_temp_c")
-        estimated = True
+        estimated = bool(temp.get("active")) or (
+            driving and bool(estimated_wheels.intersection(low_names))
+        )
+        if driving:
+            reading_ts = judged.get("measured_ts") or temp.get("measured_ts")
+            outside = judged.get("current_temp_c")
+            if outside is None:
+                outside = temp.get("current_temp_c")
+            if estimated:
+                temp = {
+                    **temp,
+                    "measured_temp_c": judged.get("measured_temp_c", temp.get("measured_temp_c")),
+                    "current_temp_c": judged.get("current_temp_c", temp.get("current_temp_c")),
+                    "measured_ts": reading_ts,
+                }
+        else:
+            reading_ts = temp.get("measured_ts")
+            outside = temp.get("current_temp_c")
+            estimated = True
     else:
         try:
             row = conn.execute(
