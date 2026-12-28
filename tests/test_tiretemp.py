@@ -190,8 +190,16 @@ class HomeAlertTests(MeasurementDb):
         self.assertTrue(live["tire_alert"]["alert"])
 
     def test_driving_does_not_adjust(self) -> None:
-        self.put_tpms(T0, 37.7, temp=-2.0, gear="D")
-        self.put(T0 + timedelta(minutes=5), "OutsideTemp", 7.5)
+        self.put_tpms(T0, 37.7, temp=-2.0, gear="P")
+        start = T0 + timedelta(hours=4)
+        self.put(start, "Gear", "D")
+        live = live_payload(self.conn, VID, 2.6)
+        self.assertTrue(live["trip_in_progress"])
+        self.assertFalse(live["tire_temp"]["active"])
+        self.assertEqual(live["tire_alert"]["basis"], "waiting")
+        self.assertFalse(live["tire_alert"]["alert"])
+        fresh = start + timedelta(minutes=2)
+        self.put_tpms(fresh, 37.7, temp=7.5, gear="D")
         live = live_payload(self.conn, VID, 2.6)
         self.assertTrue(live["trip_in_progress"])
         self.assertFalse(live["tire_temp"]["active"])

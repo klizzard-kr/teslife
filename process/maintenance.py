@@ -337,21 +337,47 @@ def check_tire_low(conn: sqlite3.Connection, vid: str, ev: Any, now: datetime, s
     """Latest COLD reading (parked ≥ 3 h before a drive, Tesla's 'cold' rule).
 
     A wheel is low when the psi printed from that bar is strictly under 39.0.
-    The comparison is in psi. Warm values never count. The 42 psi label is not
+    The comparison is in psi. Parked, warm values never count. The 42 psi label is not
     the warning line. One alert per low episode; a newly low wheel alerts again;
     all back at 39.0 or above clears quietly.
 
     Parked, when the current temperature is at least 3 °C away from the actual
     measurement, the same 39 psi line uses the current-temperature estimate of
-    the displayed pressures. Vehicle TPMS hardware warnings are unchanged.
+    the displayed pressures. While driving, a new alert waits until Fl, Fr, Rl,
+    and Rr have each sent a fresh TPMS reading after the current trip started.
+    Vehicle TPMS hardware warnings are unchanged.
     """
-    from ledger.tires import LOW_PSI, displayed_psi, low_wheels, recommended_for
+    from ledger.tires import (
+        LOW_PSI,
+        WHEEL_SIGNALS,
+        _latest_signal,
+        displayed_psi,
+        latest_pressures,
+        low_wheels,
+        recommended_for,
+    )
     from process.alerts import low_pressure_eval
 
     settings = _tire_settings(conn, vid)
-    judged = low_pressure_eval(conn, vid)
+    judged = low_pressure_eval(conn, vid, now=now)
+    if judged.get("ready") is False:
+        return
     temp = judged.get("tire_temp") or {}
-    if temp.get("active") and judged.get("displayed"):
+    driving = bool(judged.get("driving"))
+    if driving:
+        pressures = judged.get("pressures") or latest_pressures(conn, vid)
+        low = low_wheels(pressures, settings)
+        reading_ts = None
+        stamps = []
+        for name in WHEEL_SIGNALS.values():
+            hit = _latest_signal(conn, vid, name)
+            if hit:
+                stamps.append(hit[0])
+        if stamps:
+            reading_ts = max(stamps)
+        outside = None
+        estimated = False
+    elif temp.get("active") and judged.get("displayed"):
         low_names = list(judged.get("low") or [])
         low = []
         for w in low_names:
@@ -401,9 +427,15 @@ def check_tire_low(conn: sqlite3.Connection, vid: str, ev: Any, now: datetime, s
         if extra:
             bits.append(" · ".join(extra))
     msg = "공기압이 낮아요 · " + ", ".join(bits)
+    shown = judged.get("pressures") or judged.get("displayed") or {}
     data = {"recommended_bar": settings["recommended"],
             "reading_ts": reading_ts, "outside_temp": outside,
-            "low": [{"wheel": w, "bar": round(v, 3), "below_bar": round(b, 3)} for w, v, b in low]}
+            "low": [{"wheel": w, "bar": round(v, 3), "below_bar": round(b, 3)} for w, v, b in low],
+            "tires_psi": {
+                w: round(displayed_psi(shown[w]), 1)
+                for w in WHEELS
+                if isinstance(shown.get(w), (int, float))
+            }}
     if estimated:
         data["basis"] = "estimated"
         data["measured_temp_c"] = temp.get("measured_temp_c")

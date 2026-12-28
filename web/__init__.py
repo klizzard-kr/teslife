@@ -294,15 +294,34 @@ def _displayed_tire_alert(
     """Home warning from the psi the tiles imply, not a colder stored reading.
 
     When parked with a >= 3 °C shift since the pressures were actually measured,
-    the 39 psi line uses the current-temperature estimate.
+    the 39 psi line uses the current-temperature estimate. While driving, the
+    warning waits until all four wheels have a fresh post-trip-start TPMS reading.
     """
-    from ledger.tires import alert_pressures, displayed_low_wheels, get_tire_settings
+    from ledger.tires import (
+        alert_pressures,
+        displayed_low_wheels,
+        driving_tpms_waiting,
+        get_tire_settings,
+    )
 
     settings = get_tire_settings()
     pressures = _live_pressures(signals)
     temp = tire_temp if tire_temp is not None else _tire_temp_payload(
         conn, vehicle_id, signals, trip_in_progress
     )
+    waiting = bool(trip_in_progress) and driving_tpms_waiting(
+        conn, vehicle_id, trip_in_progress=True
+    )
+    if waiting:
+        return {
+            "alert": False,
+            "wheels": [],
+            "threshold_psi": settings["low_psi"],
+            "recommended_psi": settings["recommended_psi"],
+            "basis": "waiting",
+            "waiting": True,
+            "tire_temp": temp,
+        }
     judged, basis = alert_pressures(pressures, temp)
     low = displayed_low_wheels(judged, settings)
     return {
@@ -311,6 +330,7 @@ def _displayed_tire_alert(
         "threshold_psi": settings["low_psi"],
         "recommended_psi": settings["recommended_psi"],
         "basis": basis,
+        "waiting": False,
         "tire_temp": temp,
     }
 
