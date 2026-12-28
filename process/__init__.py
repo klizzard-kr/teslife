@@ -1145,8 +1145,105 @@ def _tire_json(c: tuple[datetime, float, float, float, float] | None) -> str | N
     )
 
 
-def _tpms_values(c: tuple[datetime, float, float, float, float]) -> tuple[float, float, float, float]:
-    return c[1], c[2], c[3], c[4]
+def _fresh_wheel_samples(
+    samples: list[tuple[datetime, float]],
+    cached: float | None,
+    start: datetime,
+    end: datetime,
+) -> list[tuple[datetime, float]]:
+    """Post-start samples for one wheel, without a leading wake-up echo."""
+    during = [(ts, val) for ts, val in samples if start < ts <= end + WARM_AFTER]
+    if cached is None or not during:
+        return during
+    differs = any(val != cached for _ts, val in during)
+    if differs:
+        i = 0
+        while i < len(during) and during[i][1] == cached and during[i][0] <= start + TIRE_WAKE_WINDOW:
+            i += 1
+        return during[i:]
+    if all(ts <= start + TIRE_WAKE_WINDOW for ts, _val in during):
+        return []
+    return during
+
+
+def _complete_trip_tires(
+    wheels: dict[str, list[tuple[datetime, float]]],
+    cached: dict[str, float | None],
+    start: datetime,
+    end: datetime,
+) -> list[tuple[datetime, float, float, float, float]]:
+    """Complete 4-wheel readings. A staggered burst counts as one reading.
+
+    Tesla reports the four wheels a few seconds apart. A reading is complete
+    only after every wheel has a fresh post-start sample. The burst ends at the
+    last of those four first samples, and the stored values are each wheel's
+    latest sample at that moment. The next reading starts only after that.
+    """
+    fresh = {
+        wheel: _fresh_wheel_samples(wheels.get(wheel, []), cached.get(wheel), start, end)
+        for wheel in WHEELS
+    }
+    if any(not fresh[wheel] for wheel in WHEELS):
+        return []
+    idx = {wheel: 0 for wheel in WHEELS}
+    out: list[tuple[datetime, float, float, float, float]] = []
+    while all(idx[wheel] < len(fresh[wheel]) for wheel in WHEELS):
+        complete_ts = max(fresh[wheel][idx[wheel]][0] for wheel in WHEELS)
+        vals: list[float] = []
+        for wheel in WHEELS:
+            while (
+                idx[wheel] + 1 < len(fresh[wheel])
+                and fresh[wheel][idx[wheel] + 1][0] <= complete_ts
+            ):
+                idx[wheel] += 1
+            vals.append(fresh[wheel][idx[wheel]][1])
+            idx[wheel] += 1
+        out.append((complete_ts, vals[0], vals[1], vals[2], vals[3]))
+    return out
+
+
+def _wheels_from_events(ev: Events) -> dict[str, list[tuple[datetime, float]]]:
+    wheels: dict[str, list[tuple[datetime, float]]] = {}
+    for wheel, name in zip(WHEELS, TPMS_NAMES):
+        samples: list[tuple[datetime, float]] = []
+        for ts, raw in ev.series(name):
+            val = _as_float(raw)
+            if val is not None:
+                samples.append((ts, val))
+        wheels[wheel] = samples
+    return wheels
+
+
+def _cached_wheels(ev: Events, start: datetime) -> dict[str, float | None]:
+    cached: dict[str, float | None] = {}
+    for wheel, name in zip(WHEELS, TPMS_NAMES):
+        hit = ev.at_ts(name, start)
+        cached[wheel] = _as_float(hit[1]) if hit is not None else None
+    return cached
+
+
+def _wheels_from_candidates(
+    candidates: list[tuple[datetime, float, float, float, float]],
+) -> dict[str, list[tuple[datetime, float]]]:
+    """Treat each simultaneous 4-wheel candidate as one update of every wheel."""
+    wheels: dict[str, list[tuple[datetime, float]]] = {wheel: [] for wheel in WHEELS}
+    for ts, fl, fr, rl, rr in sorted(candidates, key=lambda c: c[0]):
+        for wheel, val in zip(WHEELS, (fl, fr, rl, rr)):
+            wheels[wheel].append((ts, val))
+    return wheels
+
+
+def _cached_from_candidates(
+    candidates: list[tuple[datetime, float, float, float, float]],
+    start: datetime,
+) -> dict[str, float | None]:
+    cached: dict[str, float | None] = {wheel: None for wheel in WHEELS}
+    for ts, fl, fr, rl, rr in sorted(candidates, key=lambda c: c[0]):
+        if ts <= start:
+            cached = {"fl": fl, "fr": fr, "rl": rl, "rr": rr}
+        else:
+            break
+    return cached
 
 
 def _fresh_trip_tires(
@@ -1154,38 +1251,29 @@ def _fresh_trip_tires(
     start: datetime,
     end: datetime,
 ) -> list[tuple[datetime, float, float, float, float]]:
-    """In-trip TPMS samples, without the parked cache or its wake-up echo.
+    """Complete in-trip readings built from simultaneous 4-wheel candidates."""
+    return _complete_trip_tires(
+        _wheels_from_candidates(candidates),
+        _cached_from_candidates(candidates, start),
+        start,
+        end,
+    )
 
-    Sensors sleep while parked. A reading at or before `start` is the previous
-    cache, even when the car stamps it as the car wakes. After `start`, a leading
-    sample that still matches that cache is the same echo when it arrives in the
-    first seconds, before a later fresh update. Later samples that happen to
-    match (a warm back-to-back drive) stay.
-    """
-    ordered = sorted(candidates, key=lambda c: c[0])
-    cached = None
-    for c in ordered:
-        if c[0] <= start:
-            cached = c
-        else:
-            break
-    during = [c for c in ordered if start < c[0] <= end + WARM_AFTER]
-    if cached is None or not during:
-        return during
-    cache_vals = _tpms_values(cached)
-    differs = any(_tpms_values(c) != cache_vals for c in during)
-    if differs:
-        i = 0
-        while (
-            i < len(during)
-            and _tpms_values(during[i]) == cache_vals
-            and during[i][0] <= start + TIRE_WAKE_WINDOW
-        ):
-            i += 1
-        return during[i:]
-    if all(c[0] <= start + TIRE_WAKE_WINDOW for c in during):
-        return []
-    return during
+
+def _pair_trip_tires(
+    fresh: list[tuple[datetime, float, float, float, float]],
+) -> tuple[str | None, str | None]:
+    if not fresh:
+        return None, None
+    if len(fresh) == 1:
+        # One measurement is the trip's reading, not a before/after pair.
+        return None, _tire_json(fresh[0])
+    return _tire_json(fresh[0]), _tire_json(fresh[-1])
+
+
+def _trip_tires(ev: Events, start: datetime, end: datetime) -> tuple[str | None, str | None]:
+    fresh = _complete_trip_tires(_wheels_from_events(ev), _cached_wheels(ev, start), start, end)
+    return _pair_trip_tires(fresh)
 
 
 def _tires_around(
@@ -1193,13 +1281,7 @@ def _tires_around(
     start: datetime,
     end: datetime,
 ) -> tuple[str | None, str | None]:
-    fresh = _fresh_trip_tires(candidates, start, end)
-    if not fresh:
-        return None, None
-    if len(fresh) == 1:
-        # One measurement is the trip's reading, not a before/after pair.
-        return None, _tire_json(fresh[0])
-    return _tire_json(fresh[0]), _tire_json(fresh[-1])
+    return _pair_trip_tires(_fresh_trip_tires(candidates, start, end))
 
 
 def speed_distance_km(ev: Events, start: datetime, end: datetime) -> float | None:
@@ -1315,7 +1397,7 @@ def _trip_row(
     speeds = [v for _t, v in speed_samples]
     moving = moving_seconds(speed_samples, end)
     hard_accel, hard_brake, hard_turn = _harsh_counts(ev, start, end)
-    tire_before, tire_after = _tires_around(candidates, start, end)
+    tire_before, tire_after = _trip_tires(ev, start, end)
     hvac = ev.series("HvacPower", start, end)
     hvac_vals = [ev.at("HvacPower", start)] + [v for _t, v in hvac]
     hvac_known = [v for v in hvac_vals if v is not None]
@@ -2648,7 +2730,6 @@ def recompute_trip_tires(conn: sqlite3.Connection, vehicle_id: str | None = None
             continue
         cutoff = parse_ts(newest[0]) - timedelta(days=RAW_KEEP_DAYS)
         ev = _load_events(conn, vid, None)
-        candidates = _tpms_candidates(ev)
         rows = conn.execute(
             "SELECT start_ts, end_ts, tire_before, tire_after FROM trips "
             "WHERE vehicle_id = ? ORDER BY start_ts",
@@ -2658,7 +2739,7 @@ def recompute_trip_tires(conn: sqlite3.Connection, vehicle_id: str | None = None
             start = parse_ts(start_ts)
             if start < cutoff:
                 continue
-            before, after = _tires_around(candidates, start, parse_ts(end_ts))
+            before, after = _trip_tires(ev, start, parse_ts(end_ts))
             if before == old_before and after == old_after:
                 continue
             conn.execute(

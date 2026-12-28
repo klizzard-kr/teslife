@@ -13,10 +13,13 @@ from pathlib import Path
 
 import ingest
 from process import (
+    Events,
     _tires_around,
+    _trip_tires,
     connect as process_connect,
     format_ts,
     main as process_main,
+    parse_ts,
     process_db,
     recompute_trip_tires,
 )
@@ -48,6 +51,16 @@ def tpms(t: datetime, fl: float, fr: float, rl: float, rr: float) -> list[dict]:
 
 def cand(t: datetime, fl: float, fr: float, rl: float, rr: float):
     return (t, fl, fr, rl, rr)
+
+
+def events_from(rows: list[dict]) -> Events:
+    parsed = [(parse_ts(r["timestamp"]), r["name"], r["value"]) for r in rows]
+    parsed.sort(key=lambda item: (item[0], item[1]))
+    return Events(parsed)
+
+
+def wheel(t: datetime, name: str, value: float) -> dict:
+    return sig(t, name, value)
 
 
 def drive_span(start: datetime, minutes: int, odo0: float, km: float) -> tuple[list[dict], datetime]:
@@ -140,6 +153,64 @@ class TiresAroundTests(unittest.TestCase):
         candidates = [cand(start - timedelta(minutes=20), 2.7, 2.7, 2.7, 2.7)]
         self.assertEqual(_tires_around(candidates, start, end), (None, None))
 
+    def test_staggered_start_burst_waits_for_all_four_wheels(self) -> None:
+        start = T0 + timedelta(hours=10)
+        end = start + timedelta(minutes=25)
+        parked = {"TpmsPressureFl": 2.75, "TpmsPressureFr": 2.77, "TpmsPressureRl": 2.88, "TpmsPressureRr": 2.80}
+        rows = [wheel(start - timedelta(seconds=3), name, val) for name, val in parked.items()]
+        # FL/FR/RR arrive first; RL still holds the parked 2.88 until +210s.
+        rows += [
+            wheel(start + timedelta(seconds=180), "TpmsPressureFl", 2.75),
+            wheel(start + timedelta(seconds=181), "TpmsPressureFr", 2.77),
+            wheel(start + timedelta(seconds=182), "TpmsPressureRr", 2.80),
+            wheel(start + timedelta(seconds=210), "TpmsPressureRl", 2.75),
+        ]
+        rows += tpms(end - timedelta(minutes=1), 2.82, 2.83, 2.81, 2.84)
+        before, after = _trip_tires(events_from(rows), start, end)
+        b, a = json.loads(before), json.loads(after)
+        self.assertEqual(b["ts"], format_ts(start + timedelta(seconds=210)))
+        self.assertAlmostEqual(b["fl"], 2.75)
+        self.assertAlmostEqual(b["fr"], 2.77)
+        self.assertAlmostEqual(b["rl"], 2.75)
+        self.assertAlmostEqual(b["rr"], 2.80)
+        self.assertNotAlmostEqual(b["rl"], 2.88)
+        self.assertEqual(a["ts"], format_ts(end - timedelta(minutes=1)))
+        self.assertAlmostEqual(a["rl"], 2.81)
+
+    def test_short_trip_one_staggered_burst_is_after_only(self) -> None:
+        start = T0 + timedelta(hours=10)
+        end = start + timedelta(minutes=3)
+        rows = tpms(start - timedelta(seconds=4), 2.75, 2.77, 2.88, 2.80)
+        rows += [
+            wheel(start + timedelta(seconds=40), "TpmsPressureFl", 2.70),
+            wheel(start + timedelta(seconds=41), "TpmsPressureFr", 2.71),
+            wheel(start + timedelta(seconds=42), "TpmsPressureRr", 2.72),
+            wheel(start + timedelta(seconds=70), "TpmsPressureRl", 2.69),
+        ]
+        before, after = _trip_tires(events_from(rows), start, end)
+        self.assertIsNone(before)
+        got = json.loads(after)
+        self.assertEqual(got["ts"], format_ts(start + timedelta(seconds=70)))
+        self.assertAlmostEqual(got["fl"], 2.70)
+        self.assertAlmostEqual(got["rl"], 2.69)
+        self.assertNotAlmostEqual(got["rl"], 2.88)
+
+    def test_missing_wheel_does_not_leak_parked_cache(self) -> None:
+        start = T0 + timedelta(hours=10)
+        end = start + timedelta(minutes=20)
+        rows = tpms(start - timedelta(seconds=2), 2.75, 2.77, 2.88, 2.80)
+        rows += [
+            wheel(start + timedelta(minutes=2), "TpmsPressureFl", 2.70),
+            wheel(start + timedelta(minutes=2, seconds=1), "TpmsPressureFr", 2.71),
+            wheel(start + timedelta(minutes=2, seconds=2), "TpmsPressureRr", 2.72),
+            wheel(end - timedelta(minutes=1), "TpmsPressureFl", 2.80),
+            wheel(end - timedelta(minutes=1), "TpmsPressureFr", 2.81),
+            wheel(end - timedelta(minutes=1), "TpmsPressureRr", 2.82),
+        ]
+        before, after = _trip_tires(events_from(rows), start, end)
+        self.assertIsNone(before)
+        self.assertIsNone(after)
+
 
 class ProcessTripTireTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -214,6 +285,33 @@ class ProcessTripTireTests(unittest.TestCase):
         self.assertAlmostEqual(json.loads(before_raw)["fl"], 2.62)
         self.assertAlmostEqual(json.loads(after_raw)["fl"], 2.78)
         self.assertEqual(process_main(["--db", self.db, "--recompute-tires", "--no-seed"]), 0)
+
+    def test_processed_staggered_wheels_do_not_store_partial_before(self) -> None:
+        start = T0 + timedelta(hours=10)
+        rows = [
+            sig(T0, "Gear", "P"),
+            sig(T0, "Odometer", 100.0),
+            sig(T0, "LifetimeEnergyUsed", 10.0),
+            sig(T0, "BatteryLevel", 70.0),
+        ]
+        rows += tpms(start - timedelta(seconds=3), 2.75, 2.77, 2.88, 2.80)
+        drive, end = drive_span(start, 20, 100.0, 8.0)
+        rows += drive
+        rows += [
+            wheel(start + timedelta(seconds=180), "TpmsPressureFl", 2.75),
+            wheel(start + timedelta(seconds=181), "TpmsPressureFr", 2.77),
+            wheel(start + timedelta(seconds=182), "TpmsPressureRr", 2.80),
+            wheel(start + timedelta(seconds=210), "TpmsPressureRl", 2.75),
+        ]
+        rows += tpms(start + timedelta(minutes=18), 2.82, 2.83, 2.81, 2.84)
+        self.store(rows)
+        process_db(self.db, seed=False, now=end + timedelta(minutes=4))
+        trip = self.trips()[0]
+        before, after = json.loads(trip["tire_before"]), json.loads(trip["tire_after"])
+        self.assertEqual(before["ts"], format_ts(start + timedelta(seconds=210)))
+        self.assertAlmostEqual(before["rl"], 2.75)
+        self.assertNotAlmostEqual(before["rl"], 2.88)
+        self.assertAlmostEqual(after["rl"], 2.81)
 
 
 class TireOnlyAfterDisplayTests(unittest.TestCase):
