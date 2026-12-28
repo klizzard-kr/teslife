@@ -383,5 +383,158 @@ class TireOnlyAfterDisplayTests(unittest.TestCase):
         self.assertNotIn("→", tire_line)
 
 
+def _psi_text(bar: float) -> str:
+    return f"{bar * PSI_PER_BAR:.1f}"
+
+
+def _node_tire_html(src_body: str) -> dict:
+    src = (
+        "let pressureUnit = 'psi'; const PSI_PER_BAR = 14.5038;\n"
+        "function carTopSvg(){ return ''; }\n"
+        + _fn("fmtTrim") + _fn("psiNum") + _fn("tirePairText") + _fn("tireCompareHtml")
+        + src_body
+        + "process.stdout.write(JSON.stringify(out));"
+    )
+    return json.loads(subprocess.run(
+        ["node", "-e", src], capture_output=True, text=True, check=True
+    ).stdout)
+
+
+class TireUnchangedDisplayTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_all_four_wheels_unchanged_show_one_value_without_phase(self) -> None:
+        same = "{fl:2.60, fr:2.60, rl:2.60, rr:2.60}"
+        got = _node_tire_html(
+            "const before = " + same + ";\n"
+            "const after = " + same + ";\n"
+            "const out = {\n"
+            "  pair: tirePairText(2.60, 2.60),\n"
+            "  card: tireCompareHtml(before, after)\n"
+            "};\n"
+        )
+        psi = _psi_text(2.60)
+        self.assertEqual(psi, "37.7")
+        self.assertEqual(got["pair"], "37.7 psi")
+        self.assertNotIn("→", got["card"])
+        self.assertNotIn("주행 전 → 후", got["card"])
+        self.assertEqual(got["card"].count(">37.7 psi<"), 4)
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_mixed_wheels_keep_arrows_only_where_the_display_changed(self) -> None:
+        got = _node_tire_html(
+            "const before = {fl:2.60, fr:2.60, rl:2.60, rr:2.60};\n"
+            "const after = {fl:2.70, fr:2.70, rl:2.60, rr:2.60};\n"
+            "const out = {\n"
+            "  changed: tirePairText(2.60, 2.70),\n"
+            "  same: tirePairText(2.60, 2.60),\n"
+            "  card: tireCompareHtml(before, after)\n"
+            "};\n"
+        )
+        self.assertEqual(_psi_text(2.70), "39.2")
+        self.assertEqual(got["changed"], "37.7 → 39.2")
+        self.assertEqual(got["same"], "37.7 psi")
+        self.assertIn("주행 전 → 후", got["card"])
+        self.assertIn(">37.7 → 39.2<", got["card"])
+        self.assertEqual(got["card"].count(">37.7 → 39.2<"), 2)
+        self.assertEqual(got["card"].count(">37.7 psi<"), 2)
+        self.assertNotIn("37.7 → 37.7", got["card"])
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_bar_unit_compares_the_displayed_rounded_values(self) -> None:
+        got = _node_tire_html(
+            "pressureUnit = 'bar';\n"
+            "const same = {fl:2.60, fr:2.60, rl:2.60, rr:2.60};\n"
+            "const rounded = {fl:2.601, fr:2.604, rl:2.60, rr:2.60};\n"
+            "const out = {\n"
+            "  pair: tirePairText(2.60, 2.60),\n"
+            "  card: tireCompareHtml(same, same),\n"
+            "  roundedPair: tirePairText(2.601, 2.604),\n"
+            "  roundedCard: tireCompareHtml(same, rounded),\n"
+            "  psiPair: (pressureUnit = 'psi', tirePairText(2.601, 2.604))\n"
+            "};\n"
+        )
+        self.assertEqual(got["pair"], "2.6 bar")
+        self.assertNotIn("→", got["card"])
+        self.assertNotIn("주행 전 → 후", got["card"])
+        self.assertEqual(got["card"].count(">2.6 bar<"), 4)
+        # 2.601 and 2.604 both show as 2.6 bar, so bar mode treats them as unchanged.
+        self.assertEqual(got["roundedPair"], "2.6 bar")
+        self.assertNotIn("→", got["roundedCard"])
+        self.assertNotIn("주행 전 → 후", got["roundedCard"])
+        # The same raw values differ at psi's one-decimal display.
+        self.assertEqual(got["psiPair"], "37.7 → 37.8")
+
+
+class TireUnchangedAlertTests(unittest.TestCase):
+    def _run_trip_end(self, before_tpms, after_tpms, minutes: int = 20):
+        start = T0 + timedelta(hours=10)
+        rows = [
+            sig(T0, "Gear", "P"),
+            sig(T0, "Odometer", 100.0),
+            sig(T0, "LifetimeEnergyUsed", 10.0),
+            sig(T0, "BatteryLevel", 70.0),
+        ]
+        rows += tpms(start - timedelta(seconds=3), *before_tpms)
+        drive, end = drive_span(start, minutes, 100.0, 8.0)
+        rows += drive
+        rows += tpms(start + timedelta(minutes=2), *before_tpms)
+        rows += tpms(start + timedelta(minutes=minutes - 2), *after_tpms)
+        rows += tpms(end + timedelta(seconds=40), *after_tpms)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db = str(Path(tmp.name) / "a.db")
+        conn = ingest.connect(db)
+        ingest.store_signals(conn, rows)
+        conn.close()
+        sent: list = []
+
+        def sender(payload):
+            sent.append(payload)
+            return True, "http 200"
+
+        process_db(db, seed=False, alerts=True, now=end + timedelta(minutes=4), sender=sender)
+        conn = process_connect(db)
+        before, after = conn.execute("SELECT tire_before, tire_after FROM trips").fetchone()
+        ends = [p for p in sent if p["kind"] == "trip_end"]
+        if not ends:
+            from process import _load_events
+            check_trip_end(conn, VID, _load_events(conn, VID), end + timedelta(minutes=4), sender)
+            ends = [p for p in sent if p["kind"] == "trip_end"]
+        conn.close()
+        return before, after, ends
+
+    def test_trip_end_alert_unchanged_pressures_stay_one_set(self) -> None:
+        same = (2.60, 2.60, 2.60, 2.60)
+        before, after, ends = self._run_trip_end(same, same)
+        self.assertIsNotNone(before)
+        self.assertIsNotNone(after)
+        self.assertAlmostEqual(json.loads(before)["fl"], 2.60)
+        self.assertAlmostEqual(json.loads(after)["fl"], 2.60)
+        self.assertEqual(len(ends), 1)
+        msg = ends[0]["message"]
+        self.assertIn("37.7/37.7/37.7/37.7 psi", msg)
+        self.assertNotIn("주행 전", msg)
+        tire_line = next(part for part in msg.split(" · ") if part.startswith("공기압"))
+        self.assertNotIn("→", tire_line)
+        self.assertIn("앞 왼쪽|37.7 psi", msg)
+        self.assertNotIn("37.7 → 37.7", msg)
+
+    def test_trip_end_alert_changed_pressures_stay_one_set(self) -> None:
+        before_tpms = (2.60, 2.60, 2.60, 2.60)
+        after_tpms = (2.70, 2.70, 2.60, 2.60)
+        before, after, ends = self._run_trip_end(before_tpms, after_tpms)
+        self.assertAlmostEqual(json.loads(before)["fl"], 2.60)
+        self.assertAlmostEqual(json.loads(after)["fl"], 2.70)
+        self.assertEqual(len(ends), 1)
+        msg = ends[0]["message"]
+        self.assertIn("39.2/39.2/37.7/37.7 psi", msg)
+        self.assertNotIn("주행 전", msg)
+        tire_line = next(part for part in msg.split(" · ") if part.startswith("공기압"))
+        self.assertNotIn("→", tire_line)
+        self.assertIn("앞 왼쪽|39.2 psi", msg)
+        self.assertIn("뒤 왼쪽|37.7 psi", msg)
+        self.assertNotIn("37.7 → 39.2", msg)
+
+
 if __name__ == "__main__":
     unittest.main()

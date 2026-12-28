@@ -6202,9 +6202,11 @@
       const b = psiNum(afterBar);
       const unit = pressureUnit === "bar" ? " " + "bar" : " psi";
       // One number uses the same "41.7 psi" text as the home card. An empty previous cell is not shown.
+      // Matching displayed values (same unit and rounding) stay a single reading, not "37.7 → 37.7".
       if (a == null && b == null) return "—";
       if (a == null) return b + unit;
       if (b == null) return a + unit;
+      if (a === b) return b + unit;
       return a + " → " + b;
     }
     function tireCompareHtml(before, after) {
@@ -6212,9 +6214,12 @@
       const any = wheels.some(([k]) => psiNum(before && before[k]) != null || psiNum(after && after[k]) != null);
       if (!any) return "";
       const unitName = pressureUnit === "bar" ? "bar" : "psi";
-      const anyBefore = wheels.some(([k]) => psiNum(before && before[k]) != null);
-      const anyAfter = wheels.some(([k]) => psiNum(after && after[k]) != null);
-      const phase = anyBefore && anyAfter ? "<span class='tire-phase'>주행 전 → 후</span>" : "";
+      const anyChange = wheels.some(([k]) => {
+        const a = psiNum(before && before[k]);
+        const b = psiNum(after && after[k]);
+        return a != null && b != null && a !== b;
+      });
+      const phase = anyChange ? "<span class='tire-phase'>주행 전 → 후</span>" : "";
       return "<div class='card-head'><strong>타이어 공기압</strong><span class='tire-unit-row'>" + phase +
         "<button type='button' class='unit-tag tire-unit' aria-label='공기압 단위'>" + unitName + "</button></span></div>" +
         "<div class='tire-board'>" + wheels.map(([k, name, area]) => {
