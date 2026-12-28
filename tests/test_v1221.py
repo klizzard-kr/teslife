@@ -120,7 +120,33 @@ class RoadLevelsDrawTests(unittest.TestCase):
 
 class PeriodDateInputCssTests(unittest.TestCase):
     def test_date_value_centred_vertically(self) -> None:
-        self.assertIn(".range-inputs input::-webkit-date-and-time-value { text-align: center; min-height: 100%; }", HTML)
+        # iOS Safari paints the date in ::-webkit-date-and-time-value, not ::-webkit-datetime-edit.
+        value_rule = _between(
+            HTML,
+            ".range-inputs input::-webkit-date-and-time-value {",
+            "}",
+        )
+        self.assertIn("text-align: center;", value_rule)
+        self.assertIn("width: 100%;", value_rule)
+        self.assertIn("margin: 0;", value_rule)
+        self.assertIn("line-height: 46px;", value_rule)
+        self.assertNotIn("min-height: 100%", value_rule)
+        self.assertNotIn(
+            ".range-inputs input::-webkit-date-and-time-value { text-align: center; min-height: 100%; }",
+            HTML,
+        )
+        # .sheet-body input[type="date"] is (0, 2, 1) and sets display:block; this override must win.
+        sheet_date = _between(HTML, '.sheet-body input[type="date"],', "}")
+        self.assertIn("display: block;", sheet_date)
+        override = _between(HTML, '.sheet-body .range-inputs input[type="date"] {', "}")
+        self.assertIn("display: flex;", override)
+        self.assertIn("align-items: center;", override)
+        self.assertIn("justify-content: center;", override)
+        self.assertIn("line-height: 46px;", override)
+        self.assertGreater(
+            HTML.index('.sheet-body .range-inputs input[type="date"] {'),
+            HTML.index('.sheet-body input[type="date"],'),
+        )
         self.assertIn(
             ".range-inputs input::-webkit-datetime-edit,\n"
             "    .range-inputs input::-webkit-datetime-edit-fields-wrapper { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }",
