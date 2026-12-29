@@ -1,4 +1,4 @@
-"""Trip tire_before / tire_after: wake-up reading before, first post-park batch after."""
+"""Trip tire_before / tire_after: pre-start reading before, first post-park batch after."""
 
 from __future__ import annotations
 
@@ -147,7 +147,7 @@ class TiresAroundTests(unittest.TestCase):
         self.assertEqual(got["ts"], format_ts(end + timedelta(minutes=2)))
         self.assertAlmostEqual(got["rl"], 2.82)
 
-    def test_one_post_park_batch_without_wake_reading_is_after_only(self) -> None:
+    def test_cached_reading_three_minutes_before_start_is_tire_before(self) -> None:
         start = T0 + timedelta(hours=10)
         stale = (2.90, 2.90, 2.88, 2.90)
         warm = (2.84, 2.83, 2.82, 2.84)
@@ -155,14 +155,16 @@ class TiresAroundTests(unittest.TestCase):
         rows = [
             sig(sleep_at, "Gear", "P"),
             *tpms(sleep_at, *stale),
-            sig(start - timedelta(minutes=2), "Gear", "P"),
-            *tpms(start - timedelta(minutes=2), *stale),
+            sig(start - timedelta(minutes=3), "Gear", "P"),
+            *tpms(start - timedelta(minutes=3), *stale),
         ]
         drive, end = drive_span(start, 20, 100.0, 8.0)
         rows += drive
         rows += tpms(end + timedelta(minutes=2), *warm)
         before, after = _trip_tires(events_from(rows), start, end)
-        self.assertIsNone(before)
+        got_before = json.loads(before)
+        self.assertEqual(got_before["ts"], format_ts(start - timedelta(minutes=3)))
+        self.assertAlmostEqual(got_before["fl"], 2.90)
         got = json.loads(after)
         self.assertEqual(got["ts"], format_ts(end + timedelta(minutes=2)))
         self.assertAlmostEqual(got["fl"], 2.84)
@@ -182,41 +184,66 @@ class TiresAroundTests(unittest.TestCase):
         self.assertEqual(got["ts"], format_ts(end + timedelta(minutes=2)))
         self.assertAlmostEqual(got["fl"], 2.84)
 
-    def test_wake_rebroadcast_of_old_cache_is_not_tire_before(self) -> None:
-        start = T0 + timedelta(hours=10)
-        end = start + timedelta(minutes=20)
-        stale = (2.90, 2.90, 2.88, 2.90)
-        candidates = [
-            cand(start - timedelta(hours=9), *stale),
-            cand(start - timedelta(seconds=4), *stale),
-            cand(start + timedelta(seconds=8), *stale),
-        ]
-        self.assertEqual(_tires_around(candidates, start, end), (None, None))
-
-    def test_reading_older_than_thirty_minutes_is_not_tire_before(self) -> None:
+    def test_wake_reading_forty_one_minutes_before_start_is_tire_before(self) -> None:
         start = T0 + timedelta(hours=10)
         rows, end = parked_wake_drive(
             start,
             20,
             wake_tpms=(2.62, 2.63, 2.60, 2.61),
-            wake_at=start - timedelta(minutes=40),
+            wake_at=start - timedelta(minutes=41),
             post_tpms=(2.78, 2.79, 2.76, 2.77),
         )
-        for minutes in (35, 30, 25, 20, 15, 10, 5):
-            rows.append(sig(start - timedelta(minutes=minutes), "BatteryLevel", 70.0))
         before, after = _trip_tires(events_from(rows), start, end)
-        self.assertIsNone(before)
+        got = json.loads(before)
+        self.assertEqual(got["ts"], format_ts(start - timedelta(minutes=41)))
+        self.assertAlmostEqual(got["fl"], 2.62)
         self.assertAlmostEqual(json.loads(after)["fl"], 2.78)
 
-    def test_previous_trip_post_park_batch_is_not_next_before(self) -> None:
+    def test_last_reading_three_hours_before_start_is_not_tire_before(self) -> None:
+        start = T0 + timedelta(hours=10)
+        rows, end = parked_wake_drive(
+            start,
+            20,
+            wake_tpms=(2.62, 2.63, 2.60, 2.61),
+            wake_at=start - timedelta(hours=3),
+            post_tpms=(2.78, 2.79, 2.76, 2.77),
+        )
+        before, after = _trip_tires(events_from(rows), start, end)
+        self.assertIsNone(before)
+        got = json.loads(after)
+        self.assertEqual(got["ts"], format_ts(end + timedelta(minutes=2)))
+        self.assertAlmostEqual(got["fl"], 2.78)
+
+    def test_previous_trip_post_park_batch_is_next_before(self) -> None:
         first_start = T0 + timedelta(hours=10)
         first_rows, first_end = parked_wake_drive(
             first_start,
             18,
             wake_tpms=(2.62, 2.63, 2.60, 2.61),
-            post_tpms=(2.80, 2.81, 2.79, 2.80),
         )
-        second_start = first_end + timedelta(minutes=12)
+        second_start = first_end + timedelta(minutes=7)
+        post_at = second_start - timedelta(minutes=6)
+        rows = first_rows + tpms(post_at, 2.80, 2.81, 2.79, 2.80)
+        second_drive, second_end = drive_span(second_start, 16, 108.0, 7.0)
+        rows += second_drive
+        rows += tpms(second_end + timedelta(minutes=2), 2.86, 2.85, 2.84, 2.86)
+        _first_before, first_after = _trip_tires(events_from(rows), first_start, first_end)
+        self.assertEqual(json.loads(first_after)["ts"], format_ts(post_at))
+        before, after = _trip_tires(events_from(rows), second_start, second_end)
+        got = json.loads(before)
+        self.assertEqual(got["ts"], format_ts(post_at))
+        self.assertAlmostEqual(got["fl"], 2.80)
+        self.assertAlmostEqual(json.loads(after)["fl"], 2.86)
+
+    def test_reading_before_previous_trip_end_is_not_tire_before(self) -> None:
+        first_start = T0 + timedelta(hours=10)
+        first_rows, first_end = parked_wake_drive(
+            first_start,
+            18,
+            wake_tpms=(2.62, 2.63, 2.60, 2.61),
+        )
+        first_rows += tpms(first_end - timedelta(minutes=1), 2.70, 2.71, 2.69, 2.70)
+        second_start = first_end + timedelta(minutes=20)
         second_drive, second_end = drive_span(second_start, 16, 108.0, 7.0)
         rows = first_rows + second_drive
         rows += tpms(second_end + timedelta(minutes=2), 2.86, 2.85, 2.84, 2.86)
@@ -248,7 +275,6 @@ class TiresAroundTests(unittest.TestCase):
         fresh_end = (2.78, 2.79, 2.76, 2.77)
         candidates = [
             cand(start - timedelta(hours=9), *stale),
-            cand(start - timedelta(seconds=4), *stale),
             cand(start + timedelta(seconds=8), *stale),
             cand(start + timedelta(minutes=2), *fresh_start),
             cand(end - timedelta(minutes=1), *fresh_end),
@@ -291,7 +317,6 @@ class TiresAroundTests(unittest.TestCase):
         sleep_at = start - timedelta(hours=8)
         rows = [sig(sleep_at, "Gear", "P")]
         rows += [wheel(sleep_at, name, val) for name, val in parked.items()]
-        rows += [wheel(start - timedelta(seconds=3), name, val) for name, val in parked.items()]
         # FL/FR/RR arrive first; RL still holds the parked 2.88 until +210s.
         rows += [
             wheel(start + timedelta(seconds=180), "TpmsPressureFl", 2.75),
@@ -316,7 +341,6 @@ class TiresAroundTests(unittest.TestCase):
         end = start + timedelta(minutes=3)
         sleep_at = start - timedelta(hours=8)
         rows = [sig(sleep_at, "Gear", "P"), *tpms(sleep_at, 2.75, 2.77, 2.88, 2.80)]
-        rows += tpms(start - timedelta(seconds=4), 2.75, 2.77, 2.88, 2.80)
         rows += [
             wheel(start + timedelta(seconds=40), "TpmsPressureFl", 2.70),
             wheel(start + timedelta(seconds=41), "TpmsPressureFr", 2.71),
@@ -336,7 +360,6 @@ class TiresAroundTests(unittest.TestCase):
         end = start + timedelta(minutes=20)
         sleep_at = start - timedelta(hours=8)
         rows = [sig(sleep_at, "Gear", "P"), *tpms(sleep_at, 2.75, 2.77, 2.88, 2.80)]
-        rows += tpms(start - timedelta(seconds=2), 2.75, 2.77, 2.88, 2.80)
         rows += [
             wheel(start + timedelta(minutes=2), "TpmsPressureFl", 2.70),
             wheel(start + timedelta(minutes=2, seconds=1), "TpmsPressureFr", 2.71),
@@ -355,7 +378,6 @@ class TiresAroundTests(unittest.TestCase):
         stale = (2.90, 2.90, 2.88, 2.90)
         candidates = [
             cand(start - timedelta(hours=8), *stale),
-            cand(start - timedelta(seconds=2), *stale),
             cand(start + timedelta(seconds=6), *stale),
         ]
         self.assertEqual(_tires_around(candidates, start, end), (None, None))
@@ -497,7 +519,6 @@ class TireOnlyAfterDisplayTests(unittest.TestCase):
             sig(T0, "BatteryLevel", 70.0),
         ]
         rows += tpms(T0, 2.90, 2.90, 2.88, 2.90)
-        rows += tpms(start - timedelta(seconds=3), 2.90, 2.90, 2.88, 2.90)
         drive, end = drive_span(start, 3, 100.0, 1.2)
         rows += drive
         rows += tpms(start + timedelta(minutes=2), 2.64, 2.64, 2.62, 2.63)
