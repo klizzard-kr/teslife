@@ -307,7 +307,7 @@ DRIVE_GEARS = ("D", "R", "N")
 COLD_PARK = timedelta(hours=3)  # Tesla: check tires 'cold', after the car has been stationary for over three hours
 WARM_AFTER = timedelta(minutes=30)
 # Pre-departure TPMS used as tire_before must arrive in this window before start.
-TIRE_BEFORE_WINDOW = timedelta(minutes=30)
+TIRE_BEFORE_WINDOW = timedelta(minutes=60)
 # Wake-up can re-broadcast the parked TPMS cache in the first seconds of a trip,
 # before the wheels have rolled and the sensors send a fresh measurement.
 TIRE_WAKE_WINDOW = timedelta(seconds=60)
@@ -1217,10 +1217,22 @@ def _window_wheel_samples(
     hi: datetime,
     *,
     lo_inclusive: bool,
+    hi_inclusive: bool = True,
 ) -> list[tuple[datetime, float]]:
-    if lo_inclusive:
-        return [(ts, val) for ts, val in samples if lo <= ts <= hi]
-    return [(ts, val) for ts, val in samples if lo < ts <= hi]
+    out: list[tuple[datetime, float]] = []
+    for ts, val in samples:
+        if lo_inclusive:
+            if ts < lo:
+                continue
+        elif ts <= lo:
+            continue
+        if hi_inclusive:
+            if ts > hi:
+                continue
+        elif ts >= hi:
+            continue
+        out.append((ts, val))
+    return out
 
 
 def _complete_window_tires(
@@ -1229,35 +1241,19 @@ def _complete_window_tires(
     hi: datetime,
     *,
     lo_inclusive: bool,
+    hi_inclusive: bool = True,
 ) -> list[tuple[datetime, float, float, float, float]]:
     fresh = {
         wheel: _window_wheel_samples(
-            wheels.get(wheel, []), lo, hi, lo_inclusive=lo_inclusive
+            wheels.get(wheel, []),
+            lo,
+            hi,
+            lo_inclusive=lo_inclusive,
+            hi_inclusive=hi_inclusive,
         )
         for wheel in WHEELS
     }
     return _complete_bursts(fresh)
-
-
-def _pressures_equal(
-    reading: tuple[datetime, float, float, float, float],
-    cached: dict[str, float | None],
-) -> bool:
-    if any(cached.get(wheel) is None for wheel in WHEELS):
-        return False
-    return all(reading[i + 1] == cached[wheel] for i, wheel in enumerate(WHEELS))
-
-
-def _wake_before(ev: Events, start: datetime) -> datetime | None:
-    """First signal of the online session that leads into this departure."""
-    times = sorted({ts for ts, _name, _value in ev.rows if ts <= start})
-    if not times:
-        return None
-    wake = times[0]
-    for prev, ts in zip(times, times[1:]):
-        if ts - prev >= ASLEEP_GAP:
-            wake = ts
-    return wake
 
 
 def _previous_trip_end(ev: Events, start: datetime) -> datetime | None:
@@ -1271,29 +1267,22 @@ def _pre_departure_tires(
     wheels: dict[str, list[tuple[datetime, float]]],
     start: datetime,
 ) -> tuple[datetime, float, float, float, float] | None:
-    """Latest complete four-wheel reading from this departure's wake-up.
+    """Latest complete four-wheel reading before this trip start.
 
-    The reading must land in the 30 minutes before start and at or after the
-    car came back online. A rebroadcast of the pre-wake cache is ignored, and
-    so is the previous trip's post-parking batch.
+    The reading must arrive in the 60 minutes before start, and after the
+    previous trip ended when there is one. A cached rebroadcast still counts,
+    and so does the previous trip's post-parking batch.
     """
-    wake = _wake_before(ev, start)
-    if wake is None:
-        return None
-    lo = max(start - TIRE_BEFORE_WINDOW, wake)
-    if lo > start:
-        return None
+    lo = start - TIRE_BEFORE_WINDOW
+    lo_inclusive = True
     prev_end = _previous_trip_end(ev, start)
-    cached = _cached_wheels(ev, wake - timedelta(microseconds=1))
-    picked: tuple[datetime, float, float, float, float] | None = None
-    for reading in _complete_window_tires(wheels, lo, start, lo_inclusive=True):
-        ts = reading[0]
-        if prev_end is not None and prev_end < ts <= prev_end + WARM_AFTER:
-            continue
-        if _pressures_equal(reading, cached):
-            continue
-        picked = reading
-    return picked
+    if prev_end is not None and prev_end >= lo:
+        lo = prev_end
+        lo_inclusive = False
+    found = _complete_window_tires(
+        wheels, lo, start, lo_inclusive=lo_inclusive, hi_inclusive=False
+    )
+    return found[-1] if found else None
 
 
 def _post_parking_tires(
@@ -1332,10 +1321,10 @@ def _select_trip_tires(
     after: tuple[datetime, float, float, float, float] | None,
     in_trip: list[tuple[datetime, float, float, float, float]],
 ) -> tuple[str | None, str | None]:
-    """Prefer wake-up before and first post-park after; else in-trip fallback.
+    """Prefer a pre-start reading and first post-park after; else in-trip fallback.
 
-    Post-parking batches are never used as tire_before. A single leftover
-    in-trip reading stays after-only, matching the previous one-reading rule.
+    A single leftover in-trip reading stays after-only when no pre-start
+    reading qualifies.
     """
     if after is None and in_trip:
         after = in_trip[-1]
