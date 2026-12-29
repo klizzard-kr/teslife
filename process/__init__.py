@@ -306,6 +306,8 @@ WHEELS = ("fl", "fr", "rl", "rr")
 DRIVE_GEARS = ("D", "R", "N")
 COLD_PARK = timedelta(hours=3)  # Tesla: check tires 'cold', after the car has been stationary for over three hours
 WARM_AFTER = timedelta(minutes=30)
+# Pre-departure TPMS used as tire_before must arrive in this window before start.
+TIRE_BEFORE_WINDOW = timedelta(minutes=30)
 # Wake-up can re-broadcast the parked TPMS cache in the first seconds of a trip,
 # before the wheels have rolled and the sensors send a fresh measurement.
 TIRE_WAKE_WINDOW = timedelta(seconds=60)
@@ -1166,23 +1168,16 @@ def _fresh_wheel_samples(
     return during
 
 
-def _complete_trip_tires(
-    wheels: dict[str, list[tuple[datetime, float]]],
-    cached: dict[str, float | None],
-    start: datetime,
-    end: datetime,
+def _complete_bursts(
+    fresh: dict[str, list[tuple[datetime, float]]],
 ) -> list[tuple[datetime, float, float, float, float]]:
     """Complete 4-wheel readings. A staggered burst counts as one reading.
 
     Tesla reports the four wheels a few seconds apart. A reading is complete
-    only after every wheel has a fresh post-start sample. The burst ends at the
+    only after every wheel has a sample in the window. The burst ends at the
     last of those four first samples, and the stored values are each wheel's
     latest sample at that moment. The next reading starts only after that.
     """
-    fresh = {
-        wheel: _fresh_wheel_samples(wheels.get(wheel, []), cached.get(wheel), start, end)
-        for wheel in WHEELS
-    }
     if any(not fresh[wheel] for wheel in WHEELS):
         return []
     idx = {wheel: 0 for wheel in WHEELS}
@@ -1200,6 +1195,116 @@ def _complete_trip_tires(
             idx[wheel] += 1
         out.append((complete_ts, vals[0], vals[1], vals[2], vals[3]))
     return out
+
+
+def _complete_trip_tires(
+    wheels: dict[str, list[tuple[datetime, float]]],
+    cached: dict[str, float | None],
+    start: datetime,
+    end: datetime,
+) -> list[tuple[datetime, float, float, float, float]]:
+    """Complete 4-wheel readings after trip start, without mixing parked cache."""
+    fresh = {
+        wheel: _fresh_wheel_samples(wheels.get(wheel, []), cached.get(wheel), start, end)
+        for wheel in WHEELS
+    }
+    return _complete_bursts(fresh)
+
+
+def _window_wheel_samples(
+    samples: list[tuple[datetime, float]],
+    lo: datetime,
+    hi: datetime,
+    *,
+    lo_inclusive: bool,
+) -> list[tuple[datetime, float]]:
+    if lo_inclusive:
+        return [(ts, val) for ts, val in samples if lo <= ts <= hi]
+    return [(ts, val) for ts, val in samples if lo < ts <= hi]
+
+
+def _complete_window_tires(
+    wheels: dict[str, list[tuple[datetime, float]]],
+    lo: datetime,
+    hi: datetime,
+    *,
+    lo_inclusive: bool,
+) -> list[tuple[datetime, float, float, float, float]]:
+    fresh = {
+        wheel: _window_wheel_samples(
+            wheels.get(wheel, []), lo, hi, lo_inclusive=lo_inclusive
+        )
+        for wheel in WHEELS
+    }
+    return _complete_bursts(fresh)
+
+
+def _pressures_equal(
+    reading: tuple[datetime, float, float, float, float],
+    cached: dict[str, float | None],
+) -> bool:
+    if any(cached.get(wheel) is None for wheel in WHEELS):
+        return False
+    return all(reading[i + 1] == cached[wheel] for i, wheel in enumerate(WHEELS))
+
+
+def _wake_before(ev: Events, start: datetime) -> datetime | None:
+    """First signal of the online session that leads into this departure."""
+    times = sorted({ts for ts, _name, _value in ev.rows if ts <= start})
+    if not times:
+        return None
+    wake = times[0]
+    for prev, ts in zip(times, times[1:]):
+        if ts - prev >= ASLEEP_GAP:
+            wake = ts
+    return wake
+
+
+def _previous_trip_end(ev: Events, start: datetime) -> datetime | None:
+    closed, _trip_start, _park_at = _gear_walk(ev)
+    prior = [end for _s, end in closed if end < start]
+    return prior[-1] if prior else None
+
+
+def _pre_departure_tires(
+    ev: Events,
+    wheels: dict[str, list[tuple[datetime, float]]],
+    start: datetime,
+) -> tuple[datetime, float, float, float, float] | None:
+    """Latest complete four-wheel reading from this departure's wake-up.
+
+    The reading must land in the 30 minutes before start and at or after the
+    car came back online. A rebroadcast of the pre-wake cache is ignored, and
+    so is the previous trip's post-parking batch.
+    """
+    wake = _wake_before(ev, start)
+    if wake is None:
+        return None
+    lo = max(start - TIRE_BEFORE_WINDOW, wake)
+    if lo > start:
+        return None
+    prev_end = _previous_trip_end(ev, start)
+    cached = _cached_wheels(ev, wake - timedelta(microseconds=1))
+    picked: tuple[datetime, float, float, float, float] | None = None
+    for reading in _complete_window_tires(wheels, lo, start, lo_inclusive=True):
+        ts = reading[0]
+        if prev_end is not None and prev_end < ts <= prev_end + WARM_AFTER:
+            continue
+        if _pressures_equal(reading, cached):
+            continue
+        picked = reading
+    return picked
+
+
+def _post_parking_tires(
+    wheels: dict[str, list[tuple[datetime, float]]],
+    end: datetime,
+) -> tuple[datetime, float, float, float, float] | None:
+    """First complete four-wheel batch after parking, within the warm window."""
+    found = _complete_window_tires(
+        wheels, end, end + WARM_AFTER, lo_inclusive=False
+    )
+    return found[0] if found else None
 
 
 def _wheels_from_events(ev: Events) -> dict[str, list[tuple[datetime, float]]]:
@@ -1222,58 +1327,50 @@ def _cached_wheels(ev: Events, start: datetime) -> dict[str, float | None]:
     return cached
 
 
-def _wheels_from_candidates(
-    candidates: list[tuple[datetime, float, float, float, float]],
-) -> dict[str, list[tuple[datetime, float]]]:
-    """Treat each simultaneous 4-wheel candidate as one update of every wheel."""
-    wheels: dict[str, list[tuple[datetime, float]]] = {wheel: [] for wheel in WHEELS}
-    for ts, fl, fr, rl, rr in sorted(candidates, key=lambda c: c[0]):
-        for wheel, val in zip(WHEELS, (fl, fr, rl, rr)):
-            wheels[wheel].append((ts, val))
-    return wheels
+def _select_trip_tires(
+    before: tuple[datetime, float, float, float, float] | None,
+    after: tuple[datetime, float, float, float, float] | None,
+    in_trip: list[tuple[datetime, float, float, float, float]],
+) -> tuple[str | None, str | None]:
+    """Prefer wake-up before and first post-park after; else in-trip fallback.
+
+    Post-parking batches are never used as tire_before. A single leftover
+    in-trip reading stays after-only, matching the previous one-reading rule.
+    """
+    if after is None and in_trip:
+        after = in_trip[-1]
+    if before is None and len(in_trip) >= 2:
+        before = in_trip[0]
+    return _tire_json(before), _tire_json(after)
 
 
-def _cached_from_candidates(
-    candidates: list[tuple[datetime, float, float, float, float]],
-    start: datetime,
-) -> dict[str, float | None]:
-    cached: dict[str, float | None] = {wheel: None for wheel in WHEELS}
-    for ts, fl, fr, rl, rr in sorted(candidates, key=lambda c: c[0]):
-        if ts <= start:
-            cached = {"fl": fl, "fr": fr, "rl": rl, "rr": rr}
-        else:
-            break
-    return cached
-
-
-def _fresh_trip_tires(
-    candidates: list[tuple[datetime, float, float, float, float]],
+def _in_trip_fresh_tires(
+    wheels: dict[str, list[tuple[datetime, float]]],
+    cached: dict[str, float | None],
     start: datetime,
     end: datetime,
 ) -> list[tuple[datetime, float, float, float, float]]:
-    """Complete in-trip readings built from simultaneous 4-wheel candidates."""
-    return _complete_trip_tires(
-        _wheels_from_candidates(candidates),
-        _cached_from_candidates(candidates, start),
-        start,
-        end,
-    )
-
-
-def _pair_trip_tires(
-    fresh: list[tuple[datetime, float, float, float, float]],
-) -> tuple[str | None, str | None]:
-    if not fresh:
-        return None, None
-    if len(fresh) == 1:
-        # One measurement is the trip's reading, not a before/after pair.
-        return None, _tire_json(fresh[0])
-    return _tire_json(fresh[0]), _tire_json(fresh[-1])
+    """Fresh complete readings strictly during the trip, not after parking."""
+    fresh = _complete_trip_tires(wheels, cached, start, end)
+    return [reading for reading in fresh if reading[0] <= end]
 
 
 def _trip_tires(ev: Events, start: datetime, end: datetime) -> tuple[str | None, str | None]:
-    fresh = _complete_trip_tires(_wheels_from_events(ev), _cached_wheels(ev, start), start, end)
-    return _pair_trip_tires(fresh)
+    wheels = _wheels_from_events(ev)
+    before = _pre_departure_tires(ev, wheels, start)
+    after = _post_parking_tires(wheels, end)
+    in_trip = _in_trip_fresh_tires(wheels, _cached_wheels(ev, start), start, end)
+    return _select_trip_tires(before, after, in_trip)
+
+
+def _events_from_candidates(
+    candidates: list[tuple[datetime, float, float, float, float]],
+) -> Events:
+    rows: list[tuple[datetime, str, Any]] = []
+    for ts, fl, fr, rl, rr in sorted(candidates, key=lambda c: c[0]):
+        for name, val in zip(TPMS_NAMES, (fl, fr, rl, rr)):
+            rows.append((ts, name, val))
+    return Events(rows)
 
 
 def _tires_around(
@@ -1281,7 +1378,7 @@ def _tires_around(
     start: datetime,
     end: datetime,
 ) -> tuple[str | None, str | None]:
-    return _pair_trip_tires(_fresh_trip_tires(candidates, start, end))
+    return _trip_tires(_events_from_candidates(candidates), start, end)
 
 
 def speed_distance_km(ev: Events, start: datetime, end: datetime) -> float | None:
@@ -2708,8 +2805,8 @@ def recompute_trip_tires(conn: sqlite3.Connection, vehicle_id: str | None = None
     """Refresh trips.tire_before / tire_after from remaining raw signals.
 
     Other trip columns stay as stored. Trips that started before the raw-signal
-    keep window are left alone, because their in-trip TPMS samples may already
-    have been pruned.
+    keep window are left alone, because their TPMS samples may already have
+    been pruned.
     """
     vehicle_ids = (
         [vehicle_id]
