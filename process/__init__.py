@@ -21,6 +21,7 @@ from typing import Any, Callable, Iterable
 from process.geo import distance_m, locate, thin
 from ledger import ensure_schema, seed_insurance, sync_auto_charges
 from ledger.consumables import seed_consumables
+from ledger.tires import adjustment_active, estimate_bar
 
 PROCESS_VERSION = "25"  # 25: fan speed carries across HVAC off->on. 24: port-open joins adjacent bouts only
 # : tire_readings is a short working window, not a history. Keep TIRE_KEEP before the
@@ -1285,6 +1286,75 @@ def _pre_departure_tires(
     return found[-1] if found else None
 
 
+def _outside_temp_at(ev: Events, ts: datetime) -> float | None:
+    return _as_float(ev.at("OutsideTemp", ts))
+
+
+def _reading_during_trip(ev: Events, ts: datetime) -> bool:
+    closed, open_start, park_at = _gear_walk(ev)
+    spans = list(closed)
+    if open_start is not None:
+        spans.append((open_start, park_at or ts))
+    return any(start <= ts < end for start, end in spans)
+
+
+def _latest_parked_tires_before(
+    ev: Events,
+    wheels: dict[str, list[tuple[datetime, float]]],
+    start: datetime,
+) -> tuple[datetime, float, float, float, float] | None:
+    """Latest complete parked four-wheel reading before start, any age."""
+    prev_end = _previous_trip_end(ev, start)
+    stamps = [sample[0] for samples in wheels.values() for sample in samples if sample[0] < start]
+    if not stamps:
+        return None
+    lo = min(stamps)
+    lo_inclusive = True
+    if prev_end is not None:
+        lo = prev_end
+        lo_inclusive = True
+    found = _complete_window_tires(
+        wheels, lo, start, lo_inclusive=lo_inclusive, hi_inclusive=False
+    )
+    for reading in reversed(found):
+        if prev_end is not None and reading[0] < prev_end:
+            continue
+        if _reading_during_trip(ev, reading[0]):
+            continue
+        return reading
+    return None
+
+
+def _adjust_parked_tires_for_departure(
+    ev: Events,
+    reading: tuple[datetime, float, float, float, float],
+    start: datetime,
+) -> tuple[datetime, float, float, float, float]:
+    """Apply the parked home-screen temperature helper, or keep the reading."""
+    measured_temp = _outside_temp_at(ev, reading[0])
+    current_temp = _outside_temp_at(ev, start)
+    if not adjustment_active(False, measured_temp, current_temp):
+        return reading
+    adjusted: list[float] = []
+    for bar in reading[1:]:
+        estimated = estimate_bar(bar, measured_temp, current_temp)
+        if estimated is None:
+            return reading
+        adjusted.append(estimated)
+    return (reading[0], adjusted[0], adjusted[1], adjusted[2], adjusted[3])
+
+
+def _estimated_pre_departure_tires(
+    ev: Events,
+    wheels: dict[str, list[tuple[datetime, float]]],
+    start: datetime,
+) -> tuple[datetime, float, float, float, float] | None:
+    reading = _latest_parked_tires_before(ev, wheels, start)
+    if reading is None:
+        return None
+    return _adjust_parked_tires_for_departure(ev, reading, start)
+
+
 def _post_parking_tires(
     wheels: dict[str, list[tuple[datetime, float]]],
     end: datetime,
@@ -1347,6 +1417,8 @@ def _in_trip_fresh_tires(
 def _trip_tires(ev: Events, start: datetime, end: datetime) -> tuple[str | None, str | None]:
     wheels = _wheels_from_events(ev)
     before = _pre_departure_tires(ev, wheels, start)
+    if before is None:
+        before = _estimated_pre_departure_tires(ev, wheels, start)
     after = _post_parking_tires(wheels, end)
     in_trip = _in_trip_fresh_tires(wheels, _cached_wheels(ev, start), start, end)
     return _select_trip_tires(before, after, in_trip)
