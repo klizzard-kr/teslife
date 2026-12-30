@@ -6508,31 +6508,32 @@
       let ymin = Math.min.apply(null, press);
       let ymax = Math.max.apply(null, press);
       if (!isFinite(ymin) || !isFinite(ymax)) { ymin = 38; ymax = 43; }
+      const yTicks = [];
       if (pressureUnit === "bar") {
-        const pad = Math.max(0.06, (ymax - ymin) * 0.1);
-        ymin -= pad; ymax += pad;
-        if (ymax - ymin < 0.2) {
-          const mid = (ymin + ymax) / 2;
-          ymin = mid - 0.1; ymax = mid + 0.1;
-        }
+        let lo = Math.floor(ymin * 10) / 10;
+        let hi = Math.ceil(ymax * 10) / 10;
+        if (hi - lo < 0.2) { lo -= 0.1; hi += 0.1; }
+        const step = (hi - lo) > 0.8 ? 0.2 : 0.1;
+        lo = Math.floor(lo / step) * step;
+        hi = Math.ceil(hi / step) * step;
+        ymin = lo; ymax = hi;
+        for (let v = lo; v <= hi + 1e-9; v += step) yTicks.push(Math.round(v * 10) / 10);
       } else {
-        ymin = Math.floor(ymin - 0.4);
-        ymax = Math.ceil(ymax + 0.4);
-        if (ymax - ymin < 3) {
-          const mid = (ymin + ymax) / 2;
-          ymin = Math.floor(mid - 1.5);
-          ymax = Math.ceil(mid + 1.5);
-        }
+        let lo = Math.floor(ymin);
+        let hi = Math.ceil(ymax);
+        if (hi <= lo) { lo -= 1; hi += 1; }
+        const step = (hi - lo) > 6 ? 2 : 1;
+        lo = Math.floor(lo / step) * step;
+        hi = Math.ceil(hi / step) * step;
+        ymin = lo; ymax = hi;
+        for (let v = lo; v <= hi; v += step) yTicks.push(v);
       }
       const y = v => T + innerH - ((v - ymin) / (ymax - ymin)) * innerH;
       let html = "";
-      const yTicks = pressureUnit === "bar"
-        ? [ymin, (ymin + ymax) / 2, ymax]
-        : [ymin, Math.round((ymin + ymax) / 2), ymax];
       yTicks.forEach((v, i) => {
         const yy = y(v);
-        if (i === 1) html += yTickLine(L, W - R, yy);
-        html += yTickText(L - 4, yy, pressureUnit === "bar" ? fmtTrim(v, 2) : String(Math.round(v)));
+        if (i > 0 && i < yTicks.length - 1) html += yTickLine(L, W - R, yy);
+        html += yTickText(L - 4, yy, pressureUnit === "bar" ? fmtTrim(v, 2) : String(v));
       });
       html += axisBaselines(L, W - R, T, T + innerH);
       tireDayTicks(t0, t1).forEach(tick => {
@@ -6549,9 +6550,8 @@
         html += '<line x1="' + L + '" y1="' + y(low) + '" x2="' + (W - R) + '" y2="' + y(low) +
           '" stroke="#e0b15a" stroke-opacity="0.4" stroke-width="1" stroke-dasharray="2 3"></line>';
       }
-      const readingN = Math.max.apply(null, TIRE_WHEELS.map(w => (wheelPts[w.key] || []).filter(p => !p.held).length).concat([0]));
-      const dotR = readingN > 36 ? 1.5 : 2.2;
-      const hitR = readingN > 36 ? 6 : 8;
+      const dotR = 2.8;
+      const hitR = 7;
       TIRE_WHEELS.forEach(w => {
         const pts = wheelPts[w.key];
         if (!pts.length) return;

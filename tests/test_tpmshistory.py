@@ -195,6 +195,7 @@ class TpmsHistoryApiTests(unittest.TestCase):
         self.assertIn("최근 7일", html)
         self.assertIn("function loadTireHist(", html)
         self.assertIn("function stepAfterPoints(", html)
+        self.assertIn("const dotR = 2.8;", html)
         self.assertIn("function tireDayTicks(", html)
         self.assertIn('apiPath("/api/tpms", {hours: 168})', html)
         self.assertNotIn('id="tire-overlay"', html)
