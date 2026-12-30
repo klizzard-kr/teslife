@@ -1,4 +1,4 @@
-"""Last 48 hours of raw TPMS readings for the Home tire-pressure sheet.
+"""Last 7 days of raw TPMS readings for the Home tire-pressure graph.
 
 Values stay in stored bar. Consecutive identical samples on one wheel are
 dropped, except the first reading at or after each trip start or park, so a
@@ -14,7 +14,9 @@ from typing import Any
 
 from process import format_ts, parse_ts, _as_float
 
-WINDOW = timedelta(hours=48)
+DEFAULT_HOURS = 168
+MAX_HOURS = 168
+WINDOW = timedelta(hours=DEFAULT_HOURS)
 WHEEL_SIGNALS = {
     "fl": "TpmsPressureFl",
     "fr": "TpmsPressureFr",
@@ -155,7 +157,11 @@ def _cap_points(
 
 
 def _trip_rows(
-    conn: sqlite3.Connection, vehicle_id: str, start: datetime, end: datetime
+    conn: sqlite3.Connection,
+    vehicle_id: str,
+    start: datetime,
+    end: datetime,
+    window: timedelta = WINDOW,
 ) -> list[dict[str, str]]:
     start_s, end_s = format_ts(start), format_ts(end)
     try:
@@ -171,7 +177,7 @@ def _trip_rows(
         trip_start = str(row[0] if not isinstance(row, sqlite3.Row) else row["start_ts"])
         trip_end = str(row[1] if not isinstance(row, sqlite3.Row) else row["end_ts"])
         trips.append({"start_ts": trip_start, "end_ts": trip_end})
-    open_start = _open_trip_start(conn, vehicle_id, end)
+    open_start = _open_trip_start(conn, vehicle_id, end, window)
     if open_start is not None:
         open_s = format_ts(open_start)
         if not any(t["start_ts"] == open_s for t in trips):
@@ -180,11 +186,11 @@ def _trip_rows(
 
 
 def _open_trip_start(
-    conn: sqlite3.Connection, vehicle_id: str, now: datetime
+    conn: sqlite3.Connection, vehicle_id: str, now: datetime, window: timedelta = WINDOW
 ) -> datetime | None:
     """Current drive: last Gear is not P. Start is the first non-P after the last P."""
     end_s = format_ts(now)
-    start_s = format_ts(now - WINDOW)
+    start_s = format_ts(now - window)
     try:
         seed = conn.execute(
             "SELECT ts, value FROM signals WHERE vehicle_id = ? AND name = 'Gear' "
@@ -224,15 +230,30 @@ def _open_trip_start(
     return start
 
 
+def parse_hours(raw: str | None) -> int:
+    if raw is None or raw == "":
+        return DEFAULT_HOURS
+    try:
+        hours = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("hours must be an integer") from exc
+    if hours < 1 or hours > MAX_HOURS:
+        raise ValueError("hours must be between 1 and 168")
+    return hours
+
+
 def tpms_history(
     conn: sqlite3.Connection,
     vehicle_id: str,
     now: datetime | None = None,
+    hours: int = DEFAULT_HOURS,
 ) -> dict[str, Any]:
+    hours = parse_hours(str(hours))
+    window = timedelta(hours=hours)
     end = _now(now)
-    start = end - WINDOW
+    start = end - window
     start_s, end_s = format_ts(start), format_ts(end)
-    trips = _trip_rows(conn, vehicle_id, start, end)
+    trips = _trip_rows(conn, vehicle_id, start, end, window)
     marks = []
     for trip in trips:
         marks.append(trip["start_ts"])
@@ -256,7 +277,7 @@ def tpms_history(
         "vehicle_id": vehicle_id,
         "from": start_s,
         "to": end_s,
-        "hours": 48,
+        "hours": hours,
         "unit": "bar",
         "recommended_psi": RECOMMENDED_PSI,
         "recommended_bar": round(RECOMMENDED_PSI / PSI_PER_BAR, 4),

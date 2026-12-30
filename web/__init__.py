@@ -2374,8 +2374,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 from web.carloc import home_payload
                 return home_payload(conn, vehicle_id)
             if path == "/api/tpms":
-                from web.tpms_history import tpms_history
-                return tpms_history(conn, vehicle_id)
+                from web.tpms_history import parse_hours, tpms_history
+                return tpms_history(conn, vehicle_id, hours=parse_hours(_q1(query, "hours")))
             m = _CHARGE_CURVE_RE.fullmatch(path)
             if m:
                 return charge_detail_curve(conn, vehicle_id, unquote(m.group(1)))

@@ -89,8 +89,8 @@ class TpmsHistoryApiTests(unittest.TestCase):
 
     def test_endpoint_window_dedupe_wake_and_temp(self) -> None:
         now = datetime.now(timezone.utc)
-        t0 = now - timedelta(hours=50)
-        t_before = now - timedelta(hours=47)
+        t0 = now - timedelta(days=8)
+        t_before = now - timedelta(days=6)
         trip_start = now - timedelta(hours=6)
         trip_end = now - timedelta(hours=5)
         rows = [
@@ -123,7 +123,7 @@ class TpmsHistoryApiTests(unittest.TestCase):
         status, body = self._get("/api/tpms")
         self.assertEqual(status, 200)
         self.assertEqual(body["vehicle_id"], VID)
-        self.assertEqual(body["hours"], 48)
+        self.assertEqual(body["hours"], 168)
         self.assertEqual(body["unit"], "bar")
         self.assertEqual(body["recommended_psi"], 42)
         self.assertEqual(body["low_psi"], 39.0)
@@ -152,7 +152,7 @@ class TpmsHistoryApiTests(unittest.TestCase):
         self.assertEqual(cm.exception.code, 404)
 
     def test_empty_when_no_recent_tpms(self) -> None:
-        old = datetime.now(timezone.utc) - timedelta(hours=60)
+        old = datetime.now(timezone.utc) - timedelta(days=8)
         self._store([
             sig(old, "TpmsPressureFl", 2.9),
             sig(old, "OutsideTemp", 3.0),
@@ -185,17 +185,23 @@ class TpmsHistoryApiTests(unittest.TestCase):
         self.assertFalse(payload["empty"])
         self.assertIn(iso(start + timedelta(minutes=1)), [row["ts"] for row in payload["wheels"]["fl"]])
 
-    def test_html_opens_sheet_from_home_tire_card(self) -> None:
+    def test_html_swipes_home_tire_card_to_graph(self) -> None:
         html = (Path(__file__).resolve().parents[1] / "web" / "static" / "index.html").read_text(
             encoding="utf-8"
         )
-        self.assertIn('id="tire-overlay"', html)
-        self.assertIn('id="tire-sheet-title"', html)
-        self.assertIn("function openTireSheet(", html)
-        self.assertIn('fetchJson(apiPath("/api/tpms"))', html)
-        self.assertIn("/api/tpms", html)
-        self.assertNotIn('id="trip-sheet-title">타이어 공기압', html)
-        self.assertNotIn("주행 구간", html)
+        self.assertIn('id="tire-pager"', html)
+        self.assertIn('id="tire-page-hist"', html)
+        self.assertIn('id="tire-dots"', html)
+        self.assertIn("최근 7일", html)
+        self.assertIn("function loadTireHist(", html)
+        self.assertIn("function stepAfterPoints(", html)
+        self.assertIn("function tireDayTicks(", html)
+        self.assertIn('apiPath("/api/tpms", {hours: 168})', html)
+        self.assertNotIn('id="tire-overlay"', html)
+        self.assertNotIn("function openTireSheet(", html)
+        draw = html[html.index("function drawTireHist("):html.index("function tireHistHtml(")]
+        self.assertNotIn("bindCrosshair(box", draw)
+        self.assertNotIn("dash:", html[html.index("const TIRE_WHEELS"):html.index("const TIRE_BATCH_MS")])
         self.assertIn('v.toFixed(1) + \' psi\'', html)
         self.assertIn("tempNear(", html)
         self.assertIn("저장된 공기압이에요.", html)
