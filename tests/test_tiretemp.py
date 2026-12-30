@@ -265,7 +265,7 @@ class UiTests(unittest.TestCase):
         self.assertIn("function paintTireTemp(", HTML)
         self.assertIn("현재 약 ", HTML)
         self.assertIn("기준 예상", HTML)
-        self.assertIn("/static/i18n.js?v=16", HTML)
+        self.assertIn("/static/i18n.js?v=17", HTML)
         self.assertIn("paintTireTemp(live)", HTML)
         self.assertLess(HTML.index('id="home-tires"'), HTML.index('id="tire-meta"'))
         self.assertLess(HTML.index('id="tire-meta"'), HTML.index('id="tire-note"'))
