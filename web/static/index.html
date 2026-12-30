@@ -1179,13 +1179,6 @@
     .tire-cell.is-low .tv, .tire-cell.is-low .tw, .tire-cell.is-low .te { color: var(--tire-warn); }
     .tire-meta { color: var(--text-secondary); font-size: 12px; line-height: 18px; margin: 8px 0 0; }
     .tire-note { color: var(--tire-warn); background: var(--warn-surface); border-radius: 8px; padding: 8px 10px; margin: 10px 0 0; font-size: 13px; line-height: 20px; }
-    #tire-card { cursor: pointer; }
-    #tire-card .tire-unit { cursor: pointer; }
-    #tire-overlay .sheet { max-height: 92dvh; }
-    #tire-hist { position: relative; min-width: 0; }
-    #tire-hist svg.bchart { min-height: 220px; }
-    #tire-hist .chart-legend { margin-top: 6px; flex-wrap: nowrap; gap: 8px 14px; }
-    .tire-hist-note { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 18px; }
     .sheet-kicker { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 20px; }
     .sheet-route { margin: 0; font-size: 16px; line-height: 24px; }
     .sheet-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -1503,7 +1496,7 @@
           <div class="metric" id="m-overheat"><div class="label">실내 과열 방지</div><div class="value" id="v-overheat"></div></div>
         </div>
       </section>
-      <section class="card" id="tire-card" role="button" tabindex="0" aria-haspopup="dialog" aria-controls="tire-overlay" aria-label="타이어 공기압">
+      <section class="card" id="tire-card">
         <div class="card-head"><h2>타이어 공기압</h2><button type="button" id="pressure-unit" class="unit-tag tire-unit" aria-label="공기압 단위">psi</button></div>
         <div class="tire-board" id="home-tires">
           <div class="tire-cell" id="m-fl" data-wheel="fl"><div class="tw">앞 좌측</div><div class="value tv" id="v-fl"></div><div class="te" id="e-fl" hidden></div></div>
@@ -1851,17 +1844,6 @@
       <div class="sheet-foot">
         <button type="button" class="primary" id="period-apply">보기</button>
       </div>
-    </div>
-  </div>
-
-  <div id="tire-overlay" class="overlay">
-    <div class="sheet" role="dialog" aria-labelledby="tire-sheet-title">
-      <div class="sheet-handle" aria-hidden="true"></div>
-      <div class="sheet-head">
-        <h2 id="tire-sheet-title">타이어 공기압</h2>
-        <button type="button" class="sheet-close" id="tire-sheet-close" aria-label="닫기">×</button>
-      </div>
-      <div class="sheet-body" id="tire-sheet-body"></div>
     </div>
   </div>
 
@@ -2244,7 +2226,7 @@
     </div>
   </div>
 
-  <script src="/static/i18n.js?v=18"></script>
+  <script src="/static/i18n.js?v=16"></script>
   <script src="/static/naver-map.js?v=7"></script>
   <script>
     function mapLib() {
@@ -3301,7 +3283,7 @@
         tip.className = "cross-tip";
         box.appendChild(tip);
       }
-      const whenText = box._crossWhen ? box._crossWhen(when) : fmtSeoulTime(when);
+      const whenText = fmtSeoulTime(when);
       const rows = [{label: "시각", text: whenText}].concat(box._crossRows(when) || []);
       tip.innerHTML = rows.map(r => "<div class='kv-row" + (r.indent ? " kv-sub" : "") + "'><span>" + r.label + "</span><span>" + (r.text || "") + "</span></div>").join("");
       tip.hidden = false;
@@ -6337,206 +6319,6 @@
       loadTripClimate(t.start_ts);
       document.getElementById("trip-overlay").classList.add("show");
     }
-    const TIRE_WHEELS = [
-      {key: "fl", label: "앞좌", color: "#5b9fd6", dash: ""},
-      {key: "fr", label: "앞우", color: "#e0b15a", dash: ""},
-      {key: "rl", label: "뒤좌", color: "#3dd68c", dash: ""},
-      {key: "rr", label: "뒤우", color: "#c084d8", dash: "4 3"}
-    ];
-    let tireHistData = null;
-    function barToUnit(bar) {
-      const v = Number(bar);
-      if (!isFinite(v)) return null;
-      return pressureUnit === "bar" ? v : v * PSI_PER_BAR;
-    }
-    function fmtTireUnit(bar) {
-      const v = barToUnit(bar);
-      if (v == null) return "—";
-      if (pressureUnit === "bar") return fmtTrim(v, 2) + ' bar';
-      return v.toFixed(1) + ' psi';
-    }
-    function tempNear(points, ms, windowMs) {
-      let best = null, bestDt = Infinity;
-      (points || []).forEach(p => {
-        const t = Date.parse(p.ts);
-        const c = Number(p.c);
-        if (!isFinite(t) || !isFinite(c)) return;
-        const dt = Math.abs(t - ms);
-        if (dt < bestDt) { bestDt = dt; best = c; }
-      });
-      if (best == null || bestDt > windowMs) return null;
-      return best;
-    }
-    function fmtTpmsTick(ms) {
-      const parts = new Intl.DateTimeFormat("en-GB", {
-        timeZone: "Asia/Seoul", month: "numeric", day: "numeric",
-        hour: "2-digit", minute: "2-digit", hour12: false
-      }).formatToParts(new Date(ms));
-      const get = (t) => (parts.find(p => p.type === t) || {}).value || "";
-      return get("month") + "/" + get("day") + " " + get("hour") + ":" + get("minute");
-    }
-    function lastAtOrBefore(points, ms, key) {
-      let last = null;
-      (points || []).forEach(p => {
-        const t = Date.parse(p.ts);
-        if (isFinite(t) && t <= ms) last = p;
-      });
-      return last ? last[key] : null;
-    }
-    function tireHistPoints(data, key) {
-      const rows = ((data.wheels || {})[key] || []).map(p => ({ts: p.ts, bar: Number(p.bar), t: Date.parse(p.ts)}))
-        .filter(p => isFinite(p.t) && isFinite(p.bar));
-      const prior = data.prior && data.prior[key];
-      const t0 = Date.parse(data.from);
-      if (prior && isFinite(Date.parse(prior.ts)) && isFinite(Number(prior.bar)) && Date.parse(prior.ts) < t0) {
-        rows.unshift({ts: data.from, bar: Number(prior.bar), t: t0, held: true});
-      }
-      return rows;
-    }
-    function drawTireHist(box, data) {
-      const W = 390, H = 228, L = 38, R = 16, T = 14, B = 40;
-      const innerW = W - L - R, innerH = H - T - B;
-      const t0 = Date.parse(data.from), t1 = Date.parse(data.to);
-      if (!isFinite(t0) || !isFinite(t1) || t1 <= t0) {
-        box.innerHTML = "<p class='chart-empty'>최근 48시간 공기압 기록이 없어요</p>";
-        return;
-      }
-      const x = ms => L + ((ms - t0) / (t1 - t0)) * innerW;
-      const wheelPts = {};
-      const press = [];
-      TIRE_WHEELS.forEach(w => {
-        wheelPts[w.key] = tireHistPoints(data, w.key);
-        wheelPts[w.key].forEach(p => press.push(barToUnit(p.bar)));
-      });
-      const rec = barToUnit(data.recommended_bar != null ? data.recommended_bar : (42 / PSI_PER_BAR));
-      const low = barToUnit(data.low_bar != null ? data.low_bar : (39 / PSI_PER_BAR));
-      if (isFinite(rec)) press.push(rec);
-      if (isFinite(low)) press.push(low);
-      let ymin = Math.min.apply(null, press);
-      let ymax = Math.max.apply(null, press);
-      if (!isFinite(ymin) || !isFinite(ymax)) { ymin = 38; ymax = 43; }
-      if (pressureUnit === "bar") {
-        const pad = Math.max(0.06, (ymax - ymin) * 0.1);
-        ymin -= pad; ymax += pad;
-        if (ymax - ymin < 0.2) {
-          const mid = (ymin + ymax) / 2;
-          ymin = mid - 0.1; ymax = mid + 0.1;
-        }
-      } else {
-        ymin = Math.floor(ymin - 0.4);
-        ymax = Math.ceil(ymax + 0.4);
-        if (ymax - ymin < 3) {
-          const mid = (ymin + ymax) / 2;
-          ymin = Math.floor(mid - 1.5);
-          ymax = Math.ceil(mid + 1.5);
-        }
-      }
-      const y = v => T + innerH - ((v - ymin) / (ymax - ymin)) * innerH;
-      let html = "";
-      const yTicks = pressureUnit === "bar"
-        ? [ymin, (ymin + ymax) / 2, ymax]
-        : [ymin, Math.round((ymin + ymax) / 2), ymax];
-      yTicks.forEach((v, i) => {
-        const yy = y(v);
-        if (i === 1) html += yTickLine(L, W - R, yy);
-        html += yTickText(L - 4, yy, pressureUnit === "bar" ? fmtTrim(v, 2) : String(Math.round(v)));
-      });
-      html += axisBaselines(L, W - R, T, T + innerH);
-      [0, 1 / 3, 2 / 3, 1].forEach((u, i) => {
-        const ms = t0 + (t1 - t0) * u;
-        const px = x(ms);
-        const anchor = i === 0 ? "start" : i === 3 ? "end" : "middle";
-        if (i > 0 && i < 3) html += '<line x1="' + px + '" y1="' + T + '" x2="' + px + '" y2="' + (T + innerH) + '" stroke="' + tone("chart-grid") + '"></line>';
-        html += '<text x="' + px + '" y="' + (H - 12) + '" fill="' + tone("chart-axis") + '" font-size="10" text-anchor="' + anchor + '">' + fmtTpmsTick(ms) + "</text>";
-      });
-      if (isFinite(rec)) {
-        html += '<line x1="' + L + '" y1="' + y(rec) + '" x2="' + (W - R) + '" y2="' + y(rec) +
-          '" stroke="' + tone("chart-axis") + '" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 3"></line>';
-      }
-      if (isFinite(low)) {
-        html += '<line x1="' + L + '" y1="' + y(low) + '" x2="' + (W - R) + '" y2="' + y(low) +
-          '" stroke="#e0b15a" stroke-opacity="0.4" stroke-width="1" stroke-dasharray="2 3"></line>';
-      }
-      TIRE_WHEELS.forEach(w => {
-        const pts = wheelPts[w.key];
-        if (!pts.length) return;
-        const drawn = pts.slice();
-        if (drawn[drawn.length - 1].t < t1) drawn.push({t: t1, bar: drawn[drawn.length - 1].bar, held: true});
-        if (drawn.length >= 2) {
-          html += '<polyline fill="none" stroke="' + w.color + '" stroke-width="1.6" ' +
-            (w.dash ? 'stroke-dasharray="' + w.dash + '" ' : "") +
-            'points="' + drawn.map(p => x(p.t) + "," + y(barToUnit(p.bar))).join(" ") + '"></polyline>';
-        }
-        pts.forEach(p => {
-          if (p.held) return;
-          html += '<circle cx="' + x(p.t) + '" cy="' + y(barToUnit(p.bar)) + '" r="2.2" fill="' + w.color + '"></circle>';
-        });
-      });
-      html += '<rect class="cross-hit" x="' + L + '" y="' + T + '" width="' + innerW + '" height="' + innerH + '" fill="transparent"></rect>';
-      html += crossLine(T, innerH);
-      box.innerHTML = chartSvg(html, H, t0, t1, L, innerW, T, innerH) +
-        "<div class='chart-legend'>" +
-        TIRE_WHEELS.map(w => legendSpan({line: w.color, dash: w.dash}, w.label)).join("") +
-        "</div>";
-      const stamps = [];
-      TIRE_WHEELS.forEach(w => ((data.wheels || {})[w.key] || []).forEach(p => {
-        const t = Date.parse(p.ts);
-        if (isFinite(t)) stamps.push(t);
-      }));
-      stamps.sort((a, b) => a - b);
-      box._crossWhen = fmtTpmsTick;
-      bindCrosshair(box, (ms) => {
-        let snap = ms;
-        if (stamps.length) {
-          snap = stamps[0];
-          stamps.forEach(t => { if (Math.abs(t - ms) < Math.abs(snap - ms)) snap = t; });
-        }
-        const rows = [];
-        TIRE_WHEELS.forEach(w => {
-          const pts = [{ts: data.from, bar: data.prior && data.prior[w.key] ? data.prior[w.key].bar : null}]
-            .concat((data.wheels || {})[w.key] || []);
-          const v = lastAtOrBefore(pts.filter(p => p.bar != null), snap, "bar");
-          rows.push({label: w.label, text: v == null ? "—" : fmtTireUnit(v)});
-        });
-        const tempPts = [];
-        if (data.outside_temp_prior) tempPts.push(data.outside_temp_prior);
-        (data.outside_temp || []).forEach(p => tempPts.push(p));
-        const tc = tempNear(tempPts, snap, 2 * 60 * 60 * 1000);
-        if (tc != null) rows.push({label: "실외", text: Number(tc).toFixed(1) + " °C"});
-        return rows;
-      });
-    }
-    function tireSheetHtml(data) {
-      const unitName = pressureUnit === "bar" ? "bar" : "psi";
-      let html = "<div class='sheet-stack'><div class='card-head'><p class='sheet-kicker'>최근 48시간</p>" +
-        "<button type='button' class='unit-tag tire-unit' aria-label='공기압 단위'>" + unitName + "</button></div>";
-      if (!data || data.empty) {
-        html += "<p class='chart-empty'>최근 48시간 공기압 기록이 없어요</p></div>";
-        return html;
-      }
-      html += "<div class='curve-box' id='tire-hist'></div>" +
-        "<p class='tire-hist-note'>저장된 공기압이에요.</p></div>";
-      return html;
-    }
-    function paintTireSheet() {
-      const body = document.getElementById("tire-sheet-body");
-      if (!body) return;
-      body.innerHTML = tireSheetHtml(tireHistData);
-      const box = document.getElementById("tire-hist");
-      if (box && tireHistData && !tireHistData.empty) drawTireHist(box, tireHistData);
-    }
-    async function openTireSheet() {
-      document.getElementById("tire-sheet-title").textContent = "타이어 공기압";
-      document.getElementById("tire-sheet-body").innerHTML = "<p class='muted'>불러오는 중</p>";
-      document.getElementById("tire-overlay").classList.add("show");
-      try {
-        tireHistData = await fetchJson(apiPath("/api/tpms"));
-        paintTireSheet();
-      } catch (e) {
-        tireHistData = null;
-        document.getElementById("tire-sheet-body").innerHTML = "<p class='chart-empty'>기록을 불러오지 못했어요</p>";
-      }
-    }
     function metricHtml(items) {
       // value-less items are dropped (no dash); an odd count makes the first cell span the row
       const list = items.filter(it => it[1] !== null && it[1] !== undefined && it[1] !== "");
@@ -8264,7 +8046,7 @@
       refreshBattery();
     });
 
-    ["replace-overlay", "expense-overlay", "more-overlay", "charge-overlay", "kind-overlay", "tireset-overlay", "mount-overlay", "tread-overlay", "item-overlay", "period-overlay", "tire-overlay", "trip-overlay", "charge-detail-overlay", "loc-overlay", "history-overlay", "inbox-overlay", "notes-overlay"].forEach(id => {
+    ["replace-overlay", "expense-overlay", "more-overlay", "charge-overlay", "kind-overlay", "tireset-overlay", "mount-overlay", "tread-overlay", "item-overlay", "period-overlay", "trip-overlay", "charge-detail-overlay", "loc-overlay", "history-overlay", "inbox-overlay", "notes-overlay"].forEach(id => {
       document.getElementById(id).addEventListener("click", (ev) => {
         if (ev.target.id === id) ev.currentTarget.classList.remove("show");
       });
@@ -9188,26 +8970,9 @@
       if (openTripRow && document.getElementById("trip-overlay").classList.contains("show")) openTripSheet(openTripRow);
       if (openNoticeRow && document.getElementById("notice-overlay").classList.contains("show")) openNotice(openNoticeRow);
       if (inboxView && document.getElementById("inbox-overlay").classList.contains("show")) renderInbox(inboxView);
-      if (document.getElementById("tire-overlay").classList.contains("show") && tireHistData) paintTireSheet();
       writeJson("PUT", "/api/settings", { pressure_unit: next }).catch(() => {});
     }
     document.getElementById("pressure-unit").addEventListener("click", togglePressureUnit);
-    document.getElementById("tire-card").addEventListener("click", (ev) => {
-      if (ev.target.closest && ev.target.closest(".tire-unit")) return;
-      openTireSheet();
-    });
-    document.getElementById("tire-card").addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openTireSheet(); }
-    });
-    document.getElementById("tire-sheet-close").addEventListener("click", () => {
-      document.getElementById("tire-overlay").classList.remove("show");
-    });
-    document.getElementById("tire-sheet-body").addEventListener("click", (ev) => {
-      const btn = ev.target.closest && ev.target.closest(".tire-unit");
-      if (!btn) return;
-      ev.preventDefault();
-      togglePressureUnit();
-    });
     document.getElementById("trip-sheet-body").addEventListener("click", (ev) => {
       const btn = ev.target.closest && ev.target.closest(".tire-unit");
       if (!btn) return;
@@ -9223,7 +8988,6 @@
       if (lastPayload) applyLive(lastPayload);
       if (openTripRow && document.getElementById("trip-overlay").classList.contains("show")) openTripSheet(openTripRow);
       if (openNoticeRow && document.getElementById("notice-overlay").classList.contains("show")) openNotice(openNoticeRow);
-      if (document.getElementById("tire-overlay").classList.contains("show") && tireHistData) paintTireSheet();
     }).catch(() => {});
     document.getElementById("inbox-open").addEventListener("click", async () => {
       const badge = document.getElementById("inbox-badge");
