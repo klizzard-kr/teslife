@@ -6421,6 +6421,24 @@
       }
       return ticks;
     }
+    function tireBandPoints(wheelPts, t0, t1) {
+      const times = [t0, t1];
+      TIRE_WHEELS.forEach(w => (wheelPts[w.key] || []).forEach(p => {
+        if (p.t >= t0 && p.t <= t1) times.push(p.t);
+      }));
+      const ordered = times.filter((t, i, all) => all.indexOf(t) === i).sort((a, b) => a - b);
+      const out = [];
+      ordered.forEach(t => {
+        const vals = [];
+        TIRE_WHEELS.forEach(w => {
+          let held = null;
+          (wheelPts[w.key] || []).forEach(p => { if (p.t <= t) held = p.bar; });
+          if (held != null && isFinite(held)) vals.push(held);
+        });
+        if (vals.length) out.push({t: t, lo: Math.min.apply(null, vals), hi: Math.max.apply(null, vals)});
+      });
+      return out;
+    }
     function lastAtOrBefore(points, ms, key) {
       let last = null;
       (points || []).forEach(p => {
@@ -6552,21 +6570,26 @@
         html += '<line x1="' + L + '" y1="' + y(low) + '" x2="' + (W - R) + '" y2="' + y(low) +
           '" stroke="#e0b15a" stroke-opacity="0.4" stroke-width="1" stroke-dasharray="2 3"></line>';
       }
-      TIRE_WHEELS.forEach(w => {
-        const pts = wheelPts[w.key];
-        if (!pts.length) return;
-        const drawn = stepAfterPoints(pts, t1);
-        if (drawn.length >= 2) {
-          html += '<polyline fill="none" stroke="' + w.color + '" stroke-width="1.35" points="' +
-            drawn.map(p => x(p.t) + "," + y(barToUnit(p.bar))).join(" ") + '"></polyline>';
-        }
-      });
-      html += '<g class="tire-sel-marks" pointer-events="none"></g>';
+      const band = tireBandPoints(wheelPts, t0, t1);
+      const accent = tone("accent") || "#5b9fd6";
+      if (band.length >= 2) {
+        const top = [];
+        const bot = [];
+        band.forEach((p, i) => {
+          if (i) {
+            top.push(x(p.t) + "," + y(barToUnit(band[i - 1].hi)));
+            bot.push(x(p.t) + "," + y(barToUnit(band[i - 1].lo)));
+          }
+          top.push(x(p.t) + "," + y(barToUnit(p.hi)));
+          bot.push(x(p.t) + "," + y(barToUnit(p.lo)));
+        });
+        html += '<polygon points="' + top.concat(bot.slice().reverse()).join(" ") +
+          '" fill="' + accent + '" fill-opacity="0.28"></polygon>';
+        html += '<polyline fill="none" stroke="' + accent + '" stroke-width="1.25" points="' + top.join(" ") + '"></polyline>';
+        html += '<polyline fill="none" stroke="' + accent + '" stroke-width="1.25" points="' + bot.join(" ") + '"></polyline>';
+      }
       html += '<rect class="tire-plot-hit" x="' + L + '" y="' + T + '" width="' + innerW + '" height="' + innerH + '" fill="transparent"></rect>';
-      box.innerHTML = chartSvg(html, H, t0, t1, L, innerW, T, innerH) +
-        "<div class='chart-legend'>" +
-        TIRE_WHEELS.map(w => legendSpan({line: w.color}, w.label)).join("") +
-        "</div>";
+      box.innerHTML = chartSvg(html, H, t0, t1, L, innerW, T, innerH);
       const tempPts = [];
       if (data.outside_temp_prior) tempPts.push(data.outside_temp_prior);
       (data.outside_temp || []).forEach(p => tempPts.push(p));
@@ -6600,18 +6623,6 @@
         if (tc != null) rows.push({label: "실외", text: Number(tc).toFixed(1) + " °C"});
         return rows;
       }
-      function paintMarks(ts) {
-        const g = box.querySelector(".tire-sel-marks");
-        if (!g) return;
-        const ms = Date.parse(ts);
-        let marks = "";
-        TIRE_WHEELS.forEach(w => {
-          const v = wheelValueAt(w.key, ms);
-          if (v == null) return;
-          marks += '<circle cx="' + x(ms) + '" cy="' + y(barToUnit(v)) + '" r="2.4" fill="' + w.color + '"></circle>';
-        });
-        g.innerHTML = marks;
-      }
       function openAt(ev) {
         const svg = box.querySelector("svg.bchart");
         if (!svg) return;
@@ -6623,7 +6634,6 @@
         if (u > 1) u = 1;
         const hit = nearestStamp(t0 + u * (t1 - t0));
         if (!hit) return;
-        paintMarks(hit.ts);
         showTireTip(box, ev.clientX, ev.clientY, tipRows(hit.ts));
       }
       const hit = box.querySelector(".tire-plot-hit");
