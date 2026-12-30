@@ -86,8 +86,6 @@ class FormatterTests(unittest.TestCase):
             "left:",
             "<rect ",
             "<text x=",
-            "v.toFixed(1) + ' psi'",
-            "Number(tc).toFixed(1)",
         )
         bad = []
         for n, line in enumerate(HTML.splitlines(), 1):
