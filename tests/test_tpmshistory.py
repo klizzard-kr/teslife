@@ -1,4 +1,4 @@
-"""GET /api/tpms: last 48 hours of raw TPMS, outside temperature, and trip spans."""
+"""GET /api/tpms: last 48 hours of raw TPMS and outside temperature for the Home sheet."""
 from __future__ import annotations
 
 import json
@@ -87,7 +87,7 @@ class TpmsHistoryApiTests(unittest.TestCase):
         with urllib.request.urlopen(url, timeout=5) as resp:
             return resp.status, json.loads(resp.read().decode("utf-8"))
 
-    def test_endpoint_window_dedupe_wake_and_trips(self) -> None:
+    def test_endpoint_window_dedupe_wake_and_temp(self) -> None:
         now = datetime.now(timezone.utc)
         t0 = now - timedelta(hours=50)
         t_before = now - timedelta(hours=47)
@@ -145,9 +145,7 @@ class TpmsHistoryApiTests(unittest.TestCase):
         self.assertAlmostEqual(temps[0]["c"], 4.5, places=1)
         self.assertAlmostEqual(temps[1]["c"], 5.0, places=1)
 
-        self.assertEqual(len(body["trips"]), 1)
-        self.assertEqual(body["trips"][0]["start_ts"], iso(trip_start))
-        self.assertEqual(body["trips"][0]["end_ts"], iso(trip_end))
+        self.assertNotIn("trips", body)
 
         with self.assertRaises(urllib.error.HTTPError) as cm:
             self._get("/api/tires")
@@ -183,9 +181,9 @@ class TpmsHistoryApiTests(unittest.TestCase):
             payload = tpms_history(conn, VID, now=now)
         finally:
             conn.close()
-        self.assertEqual(len(payload["trips"]), 1)
-        self.assertEqual(payload["trips"][0]["start_ts"], iso(start))
+        self.assertNotIn("trips", payload)
         self.assertFalse(payload["empty"])
+        self.assertIn(iso(start + timedelta(minutes=1)), [row["ts"] for row in payload["wheels"]["fl"]])
 
     def test_html_opens_sheet_from_home_tire_card(self) -> None:
         html = (Path(__file__).resolve().parents[1] / "web" / "static" / "index.html").read_text(
@@ -197,6 +195,10 @@ class TpmsHistoryApiTests(unittest.TestCase):
         self.assertIn('fetchJson(apiPath("/api/tpms"))', html)
         self.assertIn("/api/tpms", html)
         self.assertNotIn('id="trip-sheet-title">타이어 공기압', html)
+        self.assertNotIn("주행 구간", html)
+        self.assertIn('v.toFixed(1) + \' psi\'', html)
+        self.assertIn("tempNear(", html)
+        self.assertIn("저장된 공기압이에요.", html)
 
 
 if __name__ == "__main__":
