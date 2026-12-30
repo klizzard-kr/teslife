@@ -2,8 +2,8 @@
 
 Values stay in stored bar. Consecutive identical samples on one wheel are
 dropped, except the first reading at or after each trip start or park, so a
-wake echo still appears. Outside temperature and trip intervals in the same
-window are included for the graph. Places and coordinates are not.
+wake echo still appears. Outside temperature in the same window is included
+for the tooltip. Places and coordinates are not.
 """
 
 from __future__ import annotations
@@ -265,7 +265,6 @@ def tpms_history(
         "wheels": wheels,
         "prior": prior,
         "outside_temp": outside,
-        "trips": trips,
         "empty": not any_reading,
     }
     if temp_prior:

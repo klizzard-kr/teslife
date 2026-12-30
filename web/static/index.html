@@ -1184,7 +1184,7 @@
     #tire-overlay .sheet { max-height: 92dvh; }
     #tire-hist { position: relative; min-width: 0; }
     #tire-hist svg.bchart { min-height: 220px; }
-    #tire-hist .chart-legend { margin-top: 6px; }
+    #tire-hist .chart-legend { margin-top: 6px; flex-wrap: nowrap; gap: 8px 14px; }
     .tire-hist-note { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 18px; }
     .sheet-kicker { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 20px; }
     .sheet-route { margin: 0; font-size: 16px; line-height: 24px; }
@@ -2244,7 +2244,7 @@
     </div>
   </div>
 
-  <script src="/static/i18n.js?v=17"></script>
+  <script src="/static/i18n.js?v=18"></script>
   <script src="/static/naver-map.js?v=7"></script>
   <script>
     function mapLib() {
@@ -6352,7 +6352,20 @@
     function fmtTireUnit(bar) {
       const v = barToUnit(bar);
       if (v == null) return "—";
-      return (pressureUnit === "bar" ? fmtTrim(v, 2) : fmtTrim(v, 1)) + (pressureUnit === "bar" ? ' bar' : ' psi');
+      if (pressureUnit === "bar") return fmtTrim(v, 2) + ' bar';
+      return v.toFixed(1) + ' psi';
+    }
+    function tempNear(points, ms, windowMs) {
+      let best = null, bestDt = Infinity;
+      (points || []).forEach(p => {
+        const t = Date.parse(p.ts);
+        const c = Number(p.c);
+        if (!isFinite(t) || !isFinite(c)) return;
+        const dt = Math.abs(t - ms);
+        if (dt < bestDt) { bestDt = dt; best = c; }
+      });
+      if (best == null || bestDt > windowMs) return null;
+      return best;
     }
     function fmtTpmsTick(ms) {
       const parts = new Intl.DateTimeFormat("en-GB", {
@@ -6381,7 +6394,7 @@
       return rows;
     }
     function drawTireHist(box, data) {
-      const W = 390, H = 228, L = 38, R = 34, T = 14, B = 40;
+      const W = 390, H = 228, L = 38, R = 16, T = 14, B = 40;
       const innerW = W - L - R, innerH = H - T - B;
       const t0 = Date.parse(data.from), t1 = Date.parse(data.to);
       if (!isFinite(t0) || !isFinite(t1) || t1 <= t0) {
@@ -6402,42 +6415,31 @@
       let ymin = Math.min.apply(null, press);
       let ymax = Math.max.apply(null, press);
       if (!isFinite(ymin) || !isFinite(ymax)) { ymin = 38; ymax = 43; }
-      const pad = Math.max(pressureUnit === "bar" ? 0.08 : 0.6, (ymax - ymin) * 0.12);
-      ymin -= pad; ymax += pad;
-      if (ymax - ymin < (pressureUnit === "bar" ? 0.2 : 2)) {
-        const mid = (ymin + ymax) / 2;
-        ymin = mid - (pressureUnit === "bar" ? 0.1 : 1);
-        ymax = mid + (pressureUnit === "bar" ? 0.1 : 1);
+      if (pressureUnit === "bar") {
+        const pad = Math.max(0.06, (ymax - ymin) * 0.1);
+        ymin -= pad; ymax += pad;
+        if (ymax - ymin < 0.2) {
+          const mid = (ymin + ymax) / 2;
+          ymin = mid - 0.1; ymax = mid + 0.1;
+        }
+      } else {
+        ymin = Math.floor(ymin - 0.4);
+        ymax = Math.ceil(ymax + 0.4);
+        if (ymax - ymin < 3) {
+          const mid = (ymin + ymax) / 2;
+          ymin = Math.floor(mid - 1.5);
+          ymax = Math.ceil(mid + 1.5);
+        }
       }
       const y = v => T + innerH - ((v - ymin) / (ymax - ymin)) * innerH;
-      const temps = [];
-      if (data.outside_temp_prior && isFinite(Number(data.outside_temp_prior.c))) {
-        temps.push({t: t0, c: Number(data.outside_temp_prior.c), held: true});
-      }
-      (data.outside_temp || []).forEach(p => {
-        const t = Date.parse(p.ts), c = Number(p.c);
-        if (isFinite(t) && isFinite(c)) temps.push({t: t, c: c, ts: p.ts});
-      });
-      let tmin = temps.length ? Math.min.apply(null, temps.map(p => p.c)) : 0;
-      let tmax = temps.length ? Math.max.apply(null, temps.map(p => p.c)) : 10;
-      if (tmax - tmin < 2) { tmin -= 1; tmax += 1; }
-      else { const tp = (tmax - tmin) * 0.15; tmin -= tp; tmax += tp; }
-      const yT = c => T + innerH - ((c - tmin) / (tmax - tmin)) * innerH;
       let html = "";
-      (data.trips || []).forEach(trip => {
-        const a = Math.max(t0, Date.parse(trip.start_ts));
-        const b = Math.min(t1, Date.parse(trip.end_ts));
-        if (!isFinite(a) || !isFinite(b) || b <= a) return;
-        html += '<rect x="' + x(a) + '" y="' + T + '" width="' + Math.max(1, x(b) - x(a)) + '" height="' + innerH +
-          '" fill="' + tone("chart-trip") + '" fill-opacity="0.14"></rect>';
-      });
       const yTicks = pressureUnit === "bar"
         ? [ymin, (ymin + ymax) / 2, ymax]
-        : [Math.ceil(ymin), Math.round((ymin + ymax) / 2), Math.floor(ymax)];
+        : [ymin, Math.round((ymin + ymax) / 2), ymax];
       yTicks.forEach((v, i) => {
         const yy = y(v);
         if (i === 1) html += yTickLine(L, W - R, yy);
-        html += yTickText(L - 4, yy, pressureUnit === "bar" ? fmtTrim(v, 2) : fmtTrim(v, 1));
+        html += yTickText(L - 4, yy, pressureUnit === "bar" ? fmtTrim(v, 2) : String(Math.round(v)));
       });
       html += axisBaselines(L, W - R, T, T + innerH);
       [0, 1 / 3, 2 / 3, 1].forEach((u, i) => {
@@ -6454,12 +6456,6 @@
       if (isFinite(low)) {
         html += '<line x1="' + L + '" y1="' + y(low) + '" x2="' + (W - R) + '" y2="' + y(low) +
           '" stroke="#e0b15a" stroke-opacity="0.4" stroke-width="1" stroke-dasharray="2 3"></line>';
-      }
-      if (temps.length) {
-        const tpts = temps.map(p => x(p.t) + "," + yT(p.c)).join(" ");
-        html += '<polyline fill="none" stroke="' + tone("chart-axis") + '" stroke-opacity="0.35" stroke-width="1.2" points="' + tpts + '"></polyline>';
-        html += yTickText(W - R + 4, yT(tmax), String(Math.round(tmax)) + "°", 10, "", "start");
-        html += yTickText(W - R + 4, yT(tmin), String(Math.round(tmin)) + "°", 10, "", "start");
       }
       TIRE_WHEELS.forEach(w => {
         const pts = wheelPts[w.key];
@@ -6478,13 +6474,10 @@
       });
       html += '<rect class="cross-hit" x="' + L + '" y="' + T + '" width="' + innerW + '" height="' + innerH + '" fill="transparent"></rect>';
       html += crossLine(T, innerH);
-      const unit = pressureUnit === "bar" ? "bar" : "psi";
       box.innerHTML = chartSvg(html, H, t0, t1, L, innerW, T, innerH) +
         "<div class='chart-legend'>" +
         TIRE_WHEELS.map(w => legendSpan({line: w.color, dash: w.dash}, w.label)).join("") +
-        legendSpan({line: tone("chart-axis")}, "실외") +
-        legendSpan({fill: tone("chart-trip"), fillOpacity: 0.28}, "주행 구간") +
-        "<span>" + unit + "</span></div>";
+        "</div>";
       const stamps = [];
       TIRE_WHEELS.forEach(w => ((data.wheels || {})[w.key] || []).forEach(p => {
         const t = Date.parse(p.ts);
@@ -6508,8 +6501,8 @@
         const tempPts = [];
         if (data.outside_temp_prior) tempPts.push(data.outside_temp_prior);
         (data.outside_temp || []).forEach(p => tempPts.push(p));
-        const tc = lastAtOrBefore(tempPts, snap, "c");
-        rows.push({label: "실외", text: tc == null ? "—" : fmt(tc, 1) + " °C"});
+        const tc = tempNear(tempPts, snap, 2 * 60 * 60 * 1000);
+        if (tc != null) rows.push({label: "실외", text: Number(tc).toFixed(1) + " °C"});
         return rows;
       });
     }
@@ -6522,7 +6515,7 @@
         return html;
       }
       html += "<div class='curve-box' id='tire-hist'></div>" +
-        "<p class='tire-hist-note'>저장된 공기압이에요. 주행 구간은 옅게 칠해져 있어요.</p></div>";
+        "<p class='tire-hist-note'>저장된 공기압이에요.</p></div>";
       return html;
     }
     function paintTireSheet() {
