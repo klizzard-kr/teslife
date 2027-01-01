@@ -192,7 +192,7 @@ class ScreenTests(unittest.TestCase):
         self.assertIn("#settings-overlay .sheet { height: 72vh; max-height: 72vh;", HTML)
 
     def test_version(self):
-        self.assertIn('const APP_VERSION = "v1.24.10"', HTML)
+        self.assertIn('const APP_VERSION = "v1.24.20"', HTML)
         self.assertIn('{ version: "1.24.10"', HTML)
 
 
