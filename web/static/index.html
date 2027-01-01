@@ -2334,7 +2334,7 @@
     function tireSetStats(st) {
       const bits = [];
       if (st.size) bits.push(st.size);
-      if (st.mounted && st.mounted_since) bits.push("장착 " + st.mounted_since.date);
+      if (st.mounted && st.mounted_since) bits.push("장착 " + fmtLedgerDate(st.mounted_since.date));
       if (st.km_total > 0) bits.push("약 " + fmt(st.km_total, 0) + " km");
       if (st.months_total >= 1) bits.push("약 " + Math.round(st.months_total) + "개월");
       else if (st.days_total > 0) bits.push(st.days_total + "일");
@@ -2363,7 +2363,7 @@
         const bits = [];
         if (cur.label) bits.push(cur.label);
         if (cur.km_total > 0) bits.push("약 " + fmt(cur.km_total, 0) + " km");
-        if (tireSeasonDue) bits.push("다음 교체 " + tireSeasonDue);
+        if (tireSeasonDue) bits.push("다음 교체 " + fmtLedgerDate(tireSeasonDue));
         if (bits.length) meta.push(bits.join(" · "));
         const rot = cur.rotation;
         if (rot && (rot.status === "soon" || rot.status === "overdue") && rot.interval_km != null) {
@@ -2481,7 +2481,7 @@
       const named = !!(st.brand || st.model);
       const where = st.retired ? "안 씀" : (st.mounted ? "장착 중" : "보관 중");
       const kind = named ? (st.kind_ko || "") : "";
-      const bought = st.purchase_date ? ("구매일 " + st.purchase_date) : "구매일 없음";
+      const bought = st.purchase_date ? ("구매일 " + fmtLedgerDate(st.purchase_date)) : "구매일 없음";
       const line1 = [kind, bought].filter(Boolean).join(" · ");
       const basis = st.use_basis === "purchase" ? "구매일 기준" : "장착 기간 기준";
       const useDays = st.use_days != null ? st.use_days : st.days_total;
@@ -2760,7 +2760,7 @@
     function fmtMemoHtml(text) {
       let s = String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
       s = s.replace(/\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?/g, (m) => fmtSeoul(m));
-      s = s.replace(/\d{4}-\d{2}-\d{2}/g, (m) => '<span class="nowrap">' + m + "</span>");
+      s = s.replace(/\d{4}-\d{2}-\d{2}/g, (m) => '<span class="nowrap">' + fmtLedgerDate(m) + "</span>");
       return s;
     }
 
@@ -2778,7 +2778,7 @@
       const parts = new Intl.DateTimeFormat("en-US", {
         timeZone: "Asia/Seoul",
         month: "numeric",
-        day: "2-digit",
+        day: "numeric",
         hour: "2-digit",
         minute: "2-digit",
         hour12: false
@@ -6999,7 +6999,7 @@
         const meta = [];
         if (it.status === "as_needed") meta.push(it.interval_label || "필요 시 점검");
         else {
-          if (it.next_due_date) meta.push(kind + " " + it.next_due_date);
+          if (it.next_due_date) meta.push(kind + " " + fmtLedgerDate(it.next_due_date));
           if (it.next_due_km != null) meta.push("다음 " + fmt(it.next_due_km, 0) + " km");
           if (it.basis && it.basis.kind === "tire_set") {
             meta.push("지금 세트 기준 · " + (it.basis.rotated ? "로테이션 뒤" : "장착 뒤") + " 약 " + fmt(it.basis.km_since, 0) + " km");
@@ -7908,8 +7908,8 @@
           "<a href='" + escHtml(d.href) + "' target='_blank' rel='noopener noreferrer'>" +
           escHtml(d.label) + "<span class='ext' aria-hidden='true'>↗</span></a>").join("") + "</p>"
         : "";
-      const recent = it.last_record && it.last_record.date ? "최근 기록 " + it.last_record.date : "최근 기록 없음";
-      const upcoming = it.next_due_date ? "다음 점검 " + it.next_due_date : "";
+      const recent = it.last_record && it.last_record.date ? "최근 기록 " + fmtLedgerDate(it.last_record.date) : "최근 기록 없음";
+      const upcoming = it.next_due_date ? "다음 점검 " + fmtLedgerDate(it.next_due_date) : "";
       root.innerHTML = "<p class='muted'>" + esc(recent) + (upcoming ? " · " + esc(upcoming) : "") + "</p>" +
         "<button type='button' class='primary' data-replace='" + it.id + "'>" + actionKo(it.default_action) + " 기록</button>" +
         links +
@@ -8024,7 +8024,7 @@
       const rows = data.replacements || [];
       if (!rows.length) { body.textContent = "기록 없음"; return; }
       const lines = rows.map(r => {
-        const p = [actionKo(r.action), r.date, fmt(r.odometer_km, 0) + " km"];
+        const p = [actionKo(r.action), fmtLedgerDate(r.date), fmt(r.odometer_km, 0) + " km"];
         if (Number(r.price_krw) > 0) p.push(fmtKrw(r.price_krw));
         if (r.vendor) p.push(r.vendor);
         return p.join(" · ");
@@ -9129,7 +9129,7 @@
     function renderTariffs(data) {
       const ops = (data.operators || []).filter(name => name !== "환경부");
       const lines = tariffCurrent(data.rates).map(r =>
-        "<div class='tariff-line'><span>" + escHtml([r.operator, r.member ? "회원" : "비회원", SPEED_LABEL[r.speed] || r.speed, r.effective_from].join(" · ")) +
+        "<div class='tariff-line'><span>" + escHtml([r.operator, r.member ? "회원" : "비회원", SPEED_LABEL[r.speed] || r.speed, fmtLedgerDate(r.effective_from)].join(" · ")) +
         "</span><strong>" + fmt(r.krw_per_kwh, 1) + "</strong></div>").join("");
       const list = document.getElementById("tariff-list");
       list.innerHTML = lines;

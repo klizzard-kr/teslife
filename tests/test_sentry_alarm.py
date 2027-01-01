@@ -18,7 +18,7 @@ from process.alerts import (ALARM_MAX_ATTEMPTS, _set_state, address_from_nominat
                             check_sentry_alarm, send_pending_sentry_alarms)
 from tests.test_map import T0, VID, scenario, sig
 
-T = T0 + timedelta(days=3)          # 11/06 09:00 KST, parked after the scenario's trips
+T = T0 + timedelta(days=3)          # 11/6 09:00 KST, parked after the scenario's trips
 NOMI = {"address": {"road": "테스트로", "quarter": "샘플동", "borough": "가나다구", "city": "예시시",
                     "province": "경기도", "country": "대한민국"}}
 
@@ -90,7 +90,7 @@ class AlarmTests(AlarmBase):
         p = panic
         self.assertEqual(set(p), {"kind", "ts", "message", "data"})   # same shape as other alerts
         self.assertEqual(p["kind"], "sentry_alarm")
-        self.assertEqual(p["message"], "감시 경보 11/06 09:00 · 근처 집, 예시시 가나다구 샘플동 테스트로 · 차 주변을 확인해 보세요")
+        self.assertEqual(p["message"], "감시 경보 11/6 09:00 · 근처 집, 예시시 가나다구 샘플동 테스트로 · 차 주변을 확인해 보세요")
         self.assertEqual(p["data"]["raw"], "Panic")
         self.assertTrue(p["data"]["location"]["approximate"])
         rows = self.q("SELECT count, place, notify_status, stage FROM sentry_alarms ORDER BY start_ts")
@@ -168,7 +168,7 @@ class AlarmTests(AlarmBase):
         process_db(self.db, seed=False, alerts=True, now=T + timedelta(seconds=60), sender=sent)
         alarms = [p for p in sent.items if p["kind"] == "sentry_alarm"]
         self.assertEqual(len(alarms), 1)
-        self.assertIn("감시 경보 11/06 09:00", alarms[0]["message"])
+        self.assertIn("감시 경보 11/6 09:00", alarms[0]["message"])
 
     def test_message_and_address_helpers(self) -> None:
         self.assertEqual(address_from_nominatim(NOMI), "예시시 가나다구 샘플동 테스트로")

@@ -79,7 +79,8 @@ def _rec(conn, vid) -> str:
 
 def _kst(ts: str | datetime) -> str:
     dt = parse_ts(ts) if isinstance(ts, str) else ts
-    return dt.astimezone(KST).strftime("%m/%d %H:%M")
+    local = dt.astimezone(KST)
+    return f"{local.month}/{local.day} {local.hour:02d}:{local.minute:02d}"
 
 
 def webhook_sender(payload: dict[str, Any]) -> tuple[bool, str]:

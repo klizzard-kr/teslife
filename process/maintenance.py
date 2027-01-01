@@ -595,7 +595,7 @@ def check_update_scheduled(conn: sqlite3.Connection, vid: str, ev: Any, now: dat
     if _get(conn, vid, "update_scheduled") == state:
         return
     mins = _as_float(ev.latest("SoftwareUpdateExpectedDurationMinutes"))
-    when = at.strftime("%H:%M") if at.date() == now.astimezone(KST).date() else at.strftime("%m/%d %H:%M")
+    when = at.strftime("%H:%M") if at.date() == now.astimezone(KST).date() else f"{at.month}/{at.day} {at.strftime('%H:%M')}"
     msg = "소프트웨어 업데이트" + (f" {ver}" if ver else "") + f" · {when}에 설치 예약"
     if mins and mins > 0:
         msg += f", 약 {round(mins)}분"
